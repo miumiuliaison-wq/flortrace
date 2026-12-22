@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.local-data/
+config.json
+state.json
+route.json
+route-library.json
+device-identity.json
+*.log
+*.apk
+*.jks
+*.keystore

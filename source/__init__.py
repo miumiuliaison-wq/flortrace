@@ -1,0 +1,1 @@
+"""flortrace standalone map editor."""

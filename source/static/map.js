@@ -1,0 +1,372 @@
+'use strict';
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let context, map, tiles, shape, startMarker, runner, animation, preview;
+  let coordinates = [], closed = false, drawing = false, editMode = '', saved = false;
+  let history = [], arrows = [];
+  let dirty = false, step = 0;
+  let libraryItems = [];
+  let expansion = null, expansionLayer = null, expansionBusy = false;
+  const pendingActions = new Set();
+
+  async function api(path, method = 'GET', body) {
+    const response = await fetch(path, {method, headers: {'Content-Type': 'application/json'},
+      body: body === undefined ? undefined : JSON.stringify(body)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '操作未完成，请重试');
+    return data;
+  }
+  function notice(text, error = false) {
+    $('mapNotice').textContent = text;
+    $('mapNotice').classList.toggle('error', error);
+  }
+  function guard(action) { return async (event) => {
+    const control = event && event.currentTarget;
+    if (pendingActions.has(control || action)) return;
+    pendingActions.add(control || action);
+    const disabled = control && control.disabled;
+    if (control && control.tagName === 'BUTTON') control.disabled = true;
+    try { await action(); } catch (error) { notice(error.message, true); }
+    finally {
+      pendingActions.delete(control || action);
+      if (control && control.tagName === 'BUTTON') control.disabled = disabled;
+      if (map) updateMetrics();
+    }
+  }; }
+  function resizeMap() { if (map) requestAnimationFrame(() => map.invalidateSize({pan:false})); }
+  function fitRoute() {
+    requestAnimationFrame(() => {
+      map.invalidateSize({pan:false});
+      if (closed && shape) map.fitBounds(shape.getBounds(), {padding:[42,42],maxZoom:19,animate:false});
+    });
+  }
+  function collapseSheet(collapsed) {
+    $('routeSheet').classList.toggle('collapsed', collapsed);
+    $('toggleSheet').textContent = collapsed ? '⌃' : '⌄';
+    $('toggleSheet').setAttribute('aria-expanded', String(!collapsed));
+    $('toggleSheet').setAttribute('aria-label', collapsed ? '展开路线面板' : '收起路线面板');
+    resizeMap();
+  }
+  function setStep(next) {
+    if (expansion && next !== 1) return;
+    step = next;
+    ['stepPlace','stepDraw','stepPreview'].forEach((id,index) => { $(id).hidden = index !== step; });
+    document.querySelectorAll('[data-step]').forEach(button => {
+      const active = Number(button.dataset.step) === step;
+      button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+    $('sheetBody').scrollTop = 0; collapseSheet(false);
+  }
+  function focusMap() {
+    if (window.matchMedia('(max-width:760px)').matches) collapseSheet(true);
+  }
+  function stopPlayback() {
+    if (animation) cancelAnimationFrame(animation);
+    animation = null;
+    if (runner) runner.remove();
+    runner = null;
+    $('playRoute').textContent = '播放 30×';
+  }
+  function changed() {
+    dirty = true;
+    stopPlayback(); preview = null; $('playRoute').disabled = true;
+    $('previewStats').textContent = '闭合路线后计算圈数和预计用时。';
+    $('saveState').textContent = '有未保存修改，请确认位置后保存。';
+    $('saveState').classList.remove('flower-success');
+    updateMetrics();
+  }
+  async function invalidate() {
+    if (saved) {
+      await api('/api/map/route', 'PUT', {route: null});
+      saved = false;
+      dirty = true;
+      $('saveState').textContent = '路线已解除确认，编辑后需要重新保存。';
+    }
+  }
+  function snapshot() {
+    history.push({coordinates: coordinates.map(p => p.slice()), closed});
+    if (history.length > 40) history.shift();
+  }
+  function updateMetrics() {
+    let metres = 0;
+    for (let i = 1; i < coordinates.length; i++) metres += map.distance([coordinates[i-1][1], coordinates[i-1][0]], [coordinates[i][1], coordinates[i][0]]);
+    $('lapLength').textContent = coordinates.length > 1 ? `${metres.toFixed(1)} 米${closed ? '' : '（未闭合）'}` : '—';
+    $('lapReference').textContent = closed && (metres>800 || metres<250)
+      ? '当前单圈与 400～500 米操场参考范围差距较大，请核对是否画到了整个校区或半圈。'
+      : '按实际跑道描点，可用地图比例尺核对 400～500 米的单圈范围。';
+    $('nodeCount').textContent = `${Math.max(0, coordinates.length - (closed ? 1 : 0))} 个节点`;
+    $('editRoute').disabled = !closed;
+    $('deleteVertex').disabled = !closed;
+    $('previewRoute').disabled = !closed;
+    $('saveRoute').disabled = !closed || !$('campusConfirmed').checked;
+    $('drawRoute').classList.toggle('is-active', drawing);
+    $('editRoute').classList.toggle('is-active', editMode === 'drag');
+    $('deleteVertex').classList.toggle('is-active', editMode === 'delete');
+    const locked = Boolean(expansion) || expansionBusy;
+    for (const id of ['drawRoute','editRoute','deleteVertex','undoRoute','clearRoute','previewRoute','saveRoute',
+      'campusName','campusConfirmed','stepTab0','stepTab2','distanceKm','paceSeconds']) {
+      if (locked) $(id).disabled = true;
+      else if (!['editRoute','deleteVertex','previewRoute','saveRoute'].includes(id)) $(id).disabled = false;
+    }
+    $('playRoute').disabled = locked || !preview;
+    document.querySelectorAll('[data-next-step]').forEach(button => { button.disabled = locked; });
+    $('expandMetres').disabled = !closed || expansionBusy;
+    $('previewExpansion').disabled = !closed || expansionBusy;
+    $('applyExpansion').hidden = $('cancelExpansion').hidden = !expansion;
+    $('applyExpansion').disabled = expansionBusy || !expansion || !expansion.candidate;
+    $('cancelExpansion').disabled = expansionBusy;
+  }
+  function render() {
+    if (shape) shape.remove();
+    if (startMarker) startMarker.remove();
+    arrows.forEach(arrow => arrow.remove()); arrows = [];
+    shape = null; startMarker = null;
+    const latlngs = coordinates.map(p => [p[1], p[0]]);
+    if (latlngs.length) {
+      shape = (closed ? L.polygon(latlngs.slice(0, -1), {fill: false,
+        color: expansion && expansion.candidate ? '#6d7891' : '#2547a8', weight: 4,
+        dashArray: expansion && expansion.candidate ? '6 6' : null})
+        : L.polyline(latlngs, {color: '#2547a8', weight: 4})).addTo(map);
+      shape.on('pm:edit', () => {
+        const next = shape.getLatLngs()[0].map(p => [p.lng, p.lat]);
+        next.push(next[0].slice());
+        if (JSON.stringify(next) !== JSON.stringify(coordinates)) {
+          snapshot(); coordinates = next; startMarker.setLatLng([next[0][1], next[0][0]]); changed(); drawArrows();
+        }
+      });
+      startMarker = L.marker(latlngs[0], {interactive: drawing, bubblingMouseEvents: false, zIndexOffset: 900,
+        icon: L.divIcon({className: '', html: '<div class="start-label">起</div>', iconSize: [30,30], iconAnchor: [15,15]})}).addTo(map);
+      startMarker.bindTooltip(closed ? '起点 · 按箭头方向跑圈' : '起点 · 点击这里闭合路线');
+      startMarker.on('click', guard(async () => {
+        if (!drawing) return;
+        if (coordinates.length < 3) throw new Error('至少放置三个节点后才能闭合');
+        snapshot(); coordinates.push(coordinates[0].slice()); closed = true; drawing = false; editMode = '';
+        render(); changed(); setStep(1); fitRoute(); notice('路线已闭合。可拖动节点调整，然后计算预览。');
+      }));
+      if (closed && editMode) shape.pm.enable({allowSelfIntersection: false, snappable: false,
+        removeVertexOn: editMode === 'delete' ? 'click' : 'contextmenu', removeLayerBelowMinVertexCount: false});
+      drawArrows();
+    }
+    updateMetrics();
+  }
+  function drawArrows() {
+    arrows.forEach(arrow => arrow.remove()); arrows = [];
+    if (!closed || expansion) return;
+    const stride = Math.max(1, Math.ceil((coordinates.length-1)/10));
+    for (let i = 0; i < coordinates.length-1; i += stride) {
+      const a = coordinates[i], b = coordinates[i+1];
+      const pa = map.latLngToLayerPoint([a[1], a[0]]), pb = map.latLngToLayerPoint([b[1], b[0]]);
+      if (pa.distanceTo(pb) < 24) continue;
+      const angle = Math.atan2(pb.y-pa.y, pb.x-pa.x)*180/Math.PI;
+      arrows.push(L.marker([(a[1]+b[1])/2, (a[0]+b[0])/2], {interactive: false, pmIgnore: true,
+        icon: L.divIcon({className: '', html: `<span class="direction-arrow" style="transform:rotate(${angle}deg)">➤</span>`, iconSize: [20,20], iconAnchor: [10,10]})}).addTo(map));
+    }
+  }
+  function feature(confirmed = false, routeCoordinates = coordinates) {
+    if (!closed) throw new Error('请点击起点闭合路线');
+    return {type: 'Feature', geometry: {type: 'LineString', coordinates: routeCoordinates}, properties: {
+      school_id: context.school_id, school_name: context.school_name, campus: $('campusName').value.trim(),
+      crs: 'WGS84', confirmed}};
+  }
+  function clearExpansion() {
+    if (expansionLayer) expansionLayer.remove();
+    expansionLayer = null; expansion = null;
+    $('expansionStats').textContent = '原路线灰色虚线，外扩路线蓝色实线。预览不会修改已保存路线。';
+  }
+  async function previewExpansion() {
+    if (!closed || expansionBusy) return;
+    if (pendingActions.size > 1) throw new Error('请等待当前操作完成后再预览外扩');
+    if (typeof window.BumoExpandRoute !== 'function' || !window.BumoRouteBuffer) throw new Error('外扩组件未加载，请刷新或重新安装完整版本');
+    const metres = Number($('expandMetres').value);
+    if (!Number.isFinite(metres) || metres < 1 || metres > 30) throw new Error('外扩距离须在 1～30 米之间');
+    if (!expansion) expansion = {base: coordinates.map(p => p.slice()), candidate: null};
+    expansionBusy = true; drawing = false; editMode = ''; stopPlayback();
+    expansion.candidate = null;
+    if (expansionLayer) expansionLayer.remove();
+    expansionLayer = null; render();
+    $('expansionStats').textContent = '正在计算并校验外扩路线…';
+    const request = route => api('/api/map/preview', 'POST', {route: feature(false, route),
+      distance_km: Number($('distanceKm').value), pace_sec_per_km: Number($('paceSeconds').value)});
+    try {
+      const before = await request(expansion.base);
+      const candidate = window.BumoExpandRoute(expansion.base, metres,
+        (a, b) => map.distance([a[1],a[0]], [b[1],b[0]]));
+      const after = await request(candidate); // Existing server checks intersections and limits.
+      expansion.candidate = candidate;
+      expansionLayer = L.polyline(candidate.map(p => [p[1],p[0]]),
+        {color:'#2547a8',weight:4,interactive:false,pmIgnore:true}).addTo(map);
+      render(); expansionLayer.bringToFront();
+      map.fitBounds(expansionLayer.getBounds().extend(shape.getBounds()), {padding:[42,42],maxZoom:19,animate:false});
+      $('expansionStats').textContent = `外扩 ${metres} 米：单圈 ${before.lap_m.toFixed(1)} → ${after.lap_m.toFixed(1)} 米。\n请核对实际路线，再应用并保存。`;
+      notice('外扩预览已生成，原路线尚未改变。');
+    } catch (error) {
+      $('expansionStats').textContent = error.message + '；可修改距离重试或取消。';
+      throw error;
+    } finally { expansionBusy = false; updateMetrics(); }
+  }
+  async function applyExpansion() {
+    if (!expansion || !expansion.candidate || expansionBusy) return;
+    expansionBusy = true; updateMetrics();
+    try {
+      await invalidate(); // Do not replace geometry when invalidation fails.
+      snapshot(); coordinates = expansion.candidate.map(p => p.slice()); closed = true;
+      clearExpansion(); render(); changed();
+      notice('外扩已应用，尚未保存。可调整节点或撤销，再确认保存。');
+    } finally { expansionBusy = false; updateMetrics(); }
+  }
+  async function calculate() {
+    const data = await api('/api/map/preview', 'POST', {route: feature(), distance_km: Number($('distanceKm').value), pace_sec_per_km: Number($('paceSeconds').value)});
+    stopPlayback(); preview = data;
+    $('previewStats').textContent = `${data.full_laps} 个完整圈 + ${data.remainder_m.toFixed(1)} 米\n总计 ${(data.distance_m/1000).toFixed(2)} 公里，约 ${(data.duration_s/60).toFixed(1)} 分钟`;
+    $('playRoute').disabled = false;
+    fitRoute();
+    notice('预览已计算，可以播放路线。');
+  }
+  function play() {
+    if (animation) { stopPlayback(); return; }
+    if (!preview) return;
+    const data = preview, begin = performance.now(); let index = 0;
+    runner = L.marker([data.coordinates[0][1], data.coordinates[0][0]], {interactive: false, pmIgnore: true, zIndexOffset: 1200,
+      icon: L.divIcon({className: '', html: '<div class="runner-dot"></div>', iconSize: [16,16], iconAnchor: [8,8]})}).addTo(map);
+    $('playRoute').textContent = '停止播放';
+    const tick = (now) => {
+      const elapsed = (now-begin)*30;
+      while (index < data.elapsed_ms.length-2 && data.elapsed_ms[index+1] < elapsed) index++;
+      const next = Math.min(index+1, data.coordinates.length-1), a = data.coordinates[index], b = data.coordinates[next];
+      const ratio = Math.min(1, (elapsed-data.elapsed_ms[index]) / Math.max(1, data.elapsed_ms[next]-data.elapsed_ms[index]));
+      runner.setLatLng([a[1]+(b[1]-a[1])*ratio, a[0]+(b[0]-a[0])*ratio]);
+      if (elapsed >= data.duration_s*1000) { animation = null; $('playRoute').textContent = '播放 30×'; notice('预览播放完成。'); return; }
+      animation = requestAnimationFrame(tick);
+    };
+    animation = requestAnimationFrame(tick);
+  }
+  async function refreshLibrary() {
+    const selected=document.querySelector('input[name="savedRoute"]:checked')?.value;
+    const data=await api('/api/map/library');libraryItems=data.routes||[];
+    $('routeLibrary').replaceChildren();
+    const next=libraryItems.find(item=>item.id===selected) || libraryItems.find(item=>item.active) || libraryItems[0];
+    for(const item of libraryItems){
+      const label=document.createElement('label');label.className='library-item'+(item.active?' current':'');
+      const radio=document.createElement('input');radio.type='radio';radio.name='savedRoute';radio.value=item.id;radio.checked=item===next;
+      const copy=document.createElement('span'),name=document.createElement('strong'),detail=document.createElement('span');
+      name.textContent=item.name+(item.active?' · 当前路线':'');
+      detail.textContent=item.route.properties.campus+' · 单圈 '+item.route.properties.lap_m.toFixed(1)+' 米';
+      copy.append(name,detail);label.append(radio,copy);$('routeLibrary').append(label);
+    }
+    $('loadLibraryRoute').disabled=!libraryItems.length;
+    $('libraryState').textContent=libraryItems.length?`当前学校已保存 ${libraryItems.length} 条路线。`:'当前学校还没有保存路线，画一圈后命名保存即可。';
+  }
+  function confirmReplace(message) {
+    const dialog = $('leaveDialog');
+    $('leaveMessage').textContent = message;
+    return new Promise(resolve => {
+      $('keepEditing').onclick = () => { dialog.open = false; resolve(false); };
+      $('replaceRoute').onclick = () => { dialog.open = false; resolve(true); };
+      dialog.open = true;
+    });
+  }
+  async function init() {
+    context = await api('/api/map/context');
+    $('mapVersion').textContent = 'v' + context.version;
+    $('distanceKm').value = context.distance_km;
+    $('paceSeconds').value = context.pace_sec_per_km;
+    window.addEventListener('beforeunload', event => { if ((dirty || expansion) && coordinates.length) { event.preventDefault(); event.returnValue = ''; } });
+    document.querySelectorAll('[data-step]').forEach(button => {
+      button.addEventListener('click', () => setStep(Number(button.dataset.step)));
+      button.addEventListener('keydown', event => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (step + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
+        setStep(next); $('stepTab' + next).focus();
+      });
+    });
+    document.querySelectorAll('[data-next-step]').forEach(button => button.addEventListener('click', () => setStep(Number(button.dataset.nextStep))));
+    $('toggleSheet').addEventListener('click', () => collapseSheet(!$('routeSheet').classList.contains('collapsed')));
+    $('previewExpansion').addEventListener('click', guard(previewExpansion));
+    $('applyExpansion').addEventListener('click', guard(applyExpansion));
+    $('cancelExpansion').addEventListener('click', () => {
+      if (expansionBusy) return;
+      clearExpansion(); render(); notice('已取消外扩，原路线保持不变。');
+    });
+    $('expandMetres').addEventListener('input', () => {
+      if (!expansion || expansionBusy) return;
+      expansion.candidate = null;
+      if (expansionLayer) expansionLayer.remove();
+      expansionLayer = null; render();
+      $('expansionStats').textContent = '距离已修改，请重新预览。每次计算均基于本次预览开始时的原路线。';
+    });
+    if (!window.L || !L.PM || !L.tileLayer.provider || !L.TileLayer.Fallback || !window.BumoImagery) throw new Error('地图组件未加载，请刷新或重新安装完整版本');
+    map = L.map('routeMap', {preferCanvas: true, doubleClickZoom: false, zoomAnimation: false, maxZoom:22}).setView([context.default_place.lat,context.default_place.lng], context.default_place.zoom);
+    L.PM.setOptIn(false);
+    tiles = window.BumoImagery(map, context);
+    $('loadLibraryRoute').onclick=guard(async()=>{
+      const selected=document.querySelector('input[name="savedRoute"]:checked')?.value;
+      const item=libraryItems.find(item=>item.id===selected);
+      if(!item)throw new Error('请先选择已保存路线');
+      if(expansionBusy)throw new Error('请等待外扩计算完成');
+      if((dirty || expansion) && !(await confirmReplace('使用收藏路线会放弃当前未保存的修改和外扩预览，是否继续？')))return;
+      const data=await api('/api/map/library/use','POST',{id:item.id});
+      clearExpansion();stopPlayback();preview=null;history=[];context.route=data.route;
+      coordinates=data.route.geometry.coordinates.map(p=>p.slice());closed=saved=true;dirty=drawing=false;editMode='';
+      $('campusName').value=data.route.properties.campus;$('campusConfirmed').checked=true;$('routeName').value=item.name;
+      render();$('saveState').textContent='已设为当前路线：'+item.name;await refreshLibrary();fitRoute();notice('已切换当前路线。');
+    });
+    await refreshLibrary();
+    new ResizeObserver(resizeMap).observe(document.querySelector('.map-area'));
+    map.on('zoomend', drawArrows);
+    map.on('click', (event) => {
+      if (!drawing) return;
+      const next = [event.latlng.lng, event.latlng.lat];
+      if (coordinates.length >= 500) { notice('最多 500 个节点，请闭合或撤销。', true); return; }
+      if (coordinates.length && map.distance(event.latlng, [coordinates[coordinates.length-1][1], coordinates[coordinates.length-1][0]]) < .2) return;
+      snapshot(); coordinates.push(next); render(); changed();
+    });
+    $('drawRoute').addEventListener('click', guard(async () => {
+      await invalidate(); snapshot(); coordinates = []; closed = false; drawing = true; editMode = ''; $('routeName').value='';
+      render(); changed(); notice('沿跑道点击放置节点，最后点击金色起点闭合。');
+      focusMap();
+    }));
+    for (const [id, mode] of [['editRoute','drag'], ['deleteVertex','delete']]) $(id).addEventListener('click', guard(async () => {
+      await invalidate(); drawing = false; editMode = editMode === mode ? '' : mode; render();
+      focusMap();
+      $('drawHint').textContent = mode === 'delete' && editMode ? '点击蓝色编辑节点删除；至少保留三个节点。' : '拖动蓝色节点调整路线，右键或长按可删除节点。';
+    }));
+    $('undoRoute').addEventListener('click', guard(async () => {
+      if (!history.length) return;
+      await invalidate(); const previous = history.pop(); coordinates = previous.coordinates; closed = previous.closed;
+      drawing = !closed && coordinates.length > 0; editMode = ''; render(); changed();
+    }));
+    $('clearRoute').addEventListener('click', guard(async () => {
+      await invalidate(); snapshot(); coordinates = []; closed = drawing = false; editMode = '';
+      $('campusConfirmed').checked = false; render(); changed(); notice('路线已清空，请重新确认校区并绘制。');
+    }));
+    $('campusName').addEventListener('input', () => { $('campusConfirmed').checked = false; changed(); });
+    $('campusName').addEventListener('change', guard(async () => { await invalidate(); }));
+    $('campusConfirmed').addEventListener('change', guard(async () => { if (!$('campusConfirmed').checked) await invalidate(); updateMetrics(); }));
+    for (const id of ['distanceKm','paceSeconds']) $(id).addEventListener('input', () => { stopPlayback(); preview = null; $('playRoute').disabled = true; $('previewStats').textContent = '参数已修改，请重新计算预览。'; });
+    $('previewRoute').addEventListener('click', guard(calculate)); $('playRoute').addEventListener('click', play);
+    $('saveRoute').addEventListener('click', guard(async () => {
+      if (!$('campusConfirmed').checked) throw new Error('请先确认校区位置');
+      if (!$('routeName').value.trim()) throw new Error('请填写路线名称');
+      const data = await api('/api/map/route', 'PUT', {route: feature(true), name:$('routeName').value});
+      await refreshLibrary();
+      saved = true; dirty = false; drawing = false; editMode = ''; coordinates = data.route.geometry.coordinates; render();
+      context.route=data.route;
+      $('saveState').textContent = '已保存并设为当前路线：'+$('routeName').value.trim(); notice('路线已保存到本机收藏。');
+      $('saveState').classList.add('flower-success');
+    }));
+    if (context.route) {
+      coordinates = context.route.geometry.coordinates; closed = saved = true;
+      $('campusName').value = context.route.properties.campus; $('campusConfirmed').checked = true;
+      const active=libraryItems.find(item=>item.active);$('routeName').value=active?active.name:'';
+      render(); map.fitBounds(shape.getBounds(), {padding: [50,50], maxZoom: 18, animate: false});
+      $('saveState').textContent = '已恢复本机保存的路线。'; notice('已恢复保存路线。可直接预览或编辑。');
+      setStep(2);
+    } else {
+      render();
+    }
+  }
+  init().catch(error => notice(error.message, true));
+})();
