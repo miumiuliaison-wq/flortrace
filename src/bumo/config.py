@@ -8,7 +8,8 @@ from __future__ import annotations
 import copy
 import json
 import os
-from typing import Any, Dict
+import re
+from typing import Any, Dict, List
 
 from .client import DEFAULT_BASE_URL
 from .crypto import APP_VERSION
@@ -49,9 +50,12 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "chunk": 30,                # 每次上传的点数
     "realtime": True,           # 按真实时间轴节流
 
-    # ---- 调度 ----
+    # ---- 调度与后台保活 ----
+    "auto_enabled": False,
+    "keep_alive": True,
     "per_week": 7,
     "allow_weekend": True,
+    "schedule_days": [0, 1, 2, 3, 4, 5, 6],
     "time_window": ["06:30", "22:00"],
     "is_morning": "N",
 
@@ -93,6 +97,54 @@ NESTED_KEYS = {
 
 NUMERIC_KEYS = ("min_km", "max_km", "pace_min", "pace_max")
 INT_KEYS = ("per_week",)
+BOOL_KEYS = ("auto_enabled", "keep_alive", "allow_weekend", "realtime")
+CLOCK_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def parse_bool(value: Any, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        lower = value.strip().lower()
+        if lower in ("1", "true", "yes", "on"):
+            return True
+        if lower in ("0", "false", "no", "off", ""):
+            return False
+    return default
+
+
+def parse_clock(value: Any) -> str:
+    text = str(value or "").strip()
+    if not CLOCK_RE.match(text):
+        raise ValueError("时间格式应为 HH:MM（00:00-23:59）")
+    return text
+
+
+def normalize_time_window(value: Any) -> List[str]:
+    if isinstance(value, str):
+        start, sep, end = value.partition("-")
+        if not sep:
+            raise ValueError("时间段格式应为 HH:MM-HH:MM")
+        pair = [parse_clock(start), parse_clock(end)]
+    elif isinstance(value, (list, tuple)) and len(value) == 2:
+        pair = [parse_clock(value[0]), parse_clock(value[1])]
+    else:
+        raise ValueError("时间段格式无效")
+    if pair[0] > pair[1]:
+        raise ValueError("开始时间不能晚于结束时间")
+    return pair
+
+
+def normalize_schedule_days(value: Any) -> List[int]:
+    raw_items = value.split(",") if isinstance(value, str) else value
+    if not isinstance(raw_items, (list, tuple, set)):
+        raise ValueError("执行星期格式无效")
+    days = sorted({int(item) for item in raw_items if str(item).strip() != ""})
+    if not days or any(day < 0 or day > 6 for day in days):
+        raise ValueError("请至少选择一个有效星期（周一至周日）")
+    return days
 
 
 def default_config() -> Dict[str, Any]:
@@ -120,6 +172,18 @@ def load(path: str) -> Dict[str, Any]:
                 data["allow_weekend"] = True
                 if data.get("per_week") == 5:
                     data["per_week"] = 7
+            if "schedule_days" not in data and data.get("allow_weekend") is False:
+                data["schedule_days"] = [0, 1, 2, 3, 4]
+            elif "schedule_days" in data:
+                try:
+                    data["schedule_days"] = normalize_schedule_days(data["schedule_days"])
+                except ValueError:
+                    data.pop("schedule_days", None)
+            if "time_window" in data:
+                try:
+                    data["time_window"] = normalize_time_window(data["time_window"])
+                except ValueError:
+                    data.pop("time_window", None)
             cfg.update(data)
     except (OSError, ValueError):
         pass
@@ -140,15 +204,21 @@ def apply_form(cfg: Dict[str, Any], form: Dict[str, str]) -> Dict[str, Any]:
             section, field = NESTED_KEYS[key]
             out.setdefault(section, {})[field] = float(value or 0) if field in ("lat", "lng") else value
         elif key == "time_window":
-            if isinstance(value, str):
-                start, _, end = value.partition("-")
-                out["time_window"] = [start.strip() or "06:30", end.strip() or "22:00"]
-            elif isinstance(value, (list, tuple)) and len(value) == 2:
-                out["time_window"] = [str(value[0]), str(value[1])]
+            out["time_window"] = normalize_time_window(value)
+        elif key == "schedule_days":
+            days = normalize_schedule_days(value)
+            out["schedule_days"] = days
+            out["allow_weekend"] = any(day >= 5 for day in days)
+        elif key in BOOL_KEYS:
+            out[key] = parse_bool(value, bool(DEFAULT_CONFIG.get(key, False)))
         elif key in NUMERIC_KEYS:
             out[key] = float(value or 0)
         elif key in INT_KEYS:
-            out[key] = int(float(value or DEFAULT_CONFIG[key]))
+            raw_num = DEFAULT_CONFIG[key] if value in (None, "") else value
+            parsed = int(float(raw_num))
+            if key == "per_week" and not (1 <= parsed <= 7):
+                raise ValueError("每周目标天数应在 1 到 7 之间")
+            out[key] = parsed
         else:
             out[key] = value
     return out

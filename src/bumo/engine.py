@@ -47,7 +47,12 @@ class RunEngine:
         self._run_lock = threading.Lock()
         self._session_lock = threading.RLock()
         self._device_lock = threading.Lock()
+        self._state_lock = threading.RLock()
+        self._progress_lock = threading.Lock()
         self._checking = False
+        self._run_source = "manual"
+        self._progress = self._idle_progress()
+        self._last_run = None
         self.auth_state = "not_logged_in"
         self._candidate = None
         self._diagnostic = {"phase": "idle", "reused_session": False}
@@ -133,14 +138,16 @@ class RunEngine:
                             "error_code": code if code is None or re.fullmatch(r"[0-9]{1,5}|NETWORK|BAD_URL|SCHOOL_MISMATCH", str(code)) else "other"}
 
     def state(self) -> Dict[str, Any]:
-        try:
-            with open(self.state_path, encoding="utf-8") as fh:
-                return json.load(fh) or {"weeks": {}}
-        except (OSError, ValueError):
-            return {"weeks": {}}
+        with self._state_lock:
+            try:
+                with open(self.state_path, encoding="utf-8") as fh:
+                    return json.load(fh) or {"weeks": {}}
+            except (OSError, ValueError):
+                return {"weeks": {}}
 
     def save_state(self, state: Dict[str, Any]) -> None:
-        config_mod.save(self.state_path, state)
+        with self._state_lock:
+            config_mod.save(self.state_path, state)
 
     def dump(self, name: str, payload: Any) -> str:
         """把原始返回落盘，便于离线分析（安卓上可用 adb run-as 取回）。"""
@@ -209,25 +216,78 @@ class RunEngine:
             state["auto_enabled"] = False
             self.save_state(state)
 
-    def submit_run(self, on_error=None) -> bool:
+    @staticmethod
+    def _idle_progress() -> Dict[str, Any]:
+        return {
+            "active": False,
+            "phase": "idle",
+            "sent": 0,
+            "total": 0,
+            "percent": 0,
+            "target_km": 0.0,
+            "eta_s": 0,
+            "source": "",
+        }
+
+    def _set_progress(self, **updates: Any) -> None:
+        with self._progress_lock:
+            self._progress = {**self._progress, **updates}
+
+    def _reset_progress(self) -> None:
+        with self._progress_lock:
+            self._progress = self._idle_progress()
+
+    def progress(self) -> Dict[str, Any]:
+        with self._progress_lock:
+            return dict(self._progress)
+
+    def last_run(self) -> Optional[Dict[str, Any]]:
+        with self._progress_lock:
+            return dict(self._last_run) if self._last_run else None
+
+    def _record_last_run(self, source: str, ok: bool, record_id: str = "", km: float = 0.0, error: str = "") -> None:
+        with self._progress_lock:
+            self._last_run = {
+                "source": source,
+                "ok": ok,
+                "at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "record": str(record_id or ""),
+                "km": round(float(km or 0.0), 2),
+                "error": self.redact(error) if error else "",
+            }
+
+    def submit_run(self, on_error=None, source: str = "manual", on_done=None) -> bool:
         """Reserve before spawning, so concurrent HTTP/desktop requests cannot queue runs."""
         if not self._run_lock.acquire(blocking=False):
             return False
+        self._run_source = source
+        label = "自动定时跑步" if source == "auto" else "手动打卡"
+        self._set_progress(active=True, phase="preparing", sent=0, total=0, percent=0, target_km=0.0, eta_s=0, source=source)
+
         def job():
             try:
                 record, km = self._run_once()
                 if record:
-                    self.log("手动打卡完成 %s %.2f km" % (record, km))
+                    self._record_last_run(source, True, record_id=record, km=km)
+                    self.log("%s完成 %s %.2f km" % (label, record, km))
+                    if on_done:
+                        on_done(record, km)
             except Exception as exc:
                 self._capture_error(exc)
-                self.log("手动打卡失败：%s" % exc)
+                self._record_last_run(source, False, error=str(exc))
+                self.log("%s失败：%s" % (label, exc))
                 if on_error:
                     on_error(exc)
             finally:
+                self._reset_progress()
+                self._run_source = "manual"
                 self._run_lock.release()
+
         try:
             threading.Thread(target=job, daemon=True).start()
         except Exception:
+            self._reset_progress()
+            self._run_source = "manual"
             self._run_lock.release()
             raise
         return True
@@ -371,19 +431,28 @@ class RunEngine:
             self.log("已有跑步任务进行中")
             return None, 0.0
         try:
-            return self._run_once()
+            self._set_progress(active=True, phase="preparing", sent=0, total=0, percent=0, target_km=0.0, eta_s=0, source=self._run_source)
+            record, km = self._run_once()
+            if record:
+                self._record_last_run(self._run_source, True, record_id=record, km=km)
+            return record, km
         except Exception as exc:
             self._capture_error(exc)
+            self._record_last_run(self._run_source, False, error=str(exc))
             raise
         finally:
+            self._reset_progress()
             self._run_lock.release()
 
     def _run_once(self) -> Tuple[Optional[str], float]:
+        self._set_progress(active=True, phase="preparing", source=self._run_source)
         ok, cfg = self.ready()
         if not ok:
             return None, 0.0
         route = load_route(self.dir, cfg)
+        self._set_progress(phase="login")
         client = self.make_client(cfg)
+        self._set_progress(phase="task")
         fixed = cfg.get("task") or {}
         raw = client.running_task()
         task = self.normalize_task(cfg, None if fixed.get("ra_id") else raw)
@@ -419,6 +488,8 @@ class RunEngine:
                      (len(tracker.hits), len(tracker.points), tracker.radius))
         tracker.reset()
 
+        self._set_progress(phase="starting", total=len(points), target_km=round(float(_summary["mileage"]), 2),
+                           eta_s=int(_summary["times"] / 1000.0))
         self.log("开跑 raId=%s type=%s area=%s" % (task["ra_id"], task["ra_type"], task["ra_run_area"]))
         start = client.start_run(task["ra_id"], task["ra_run_area"], task["ra_type"],
                                  task.get("is_morning", "N"))
@@ -442,6 +513,10 @@ class RunEngine:
         chunk = max(2, int(cfg.get("chunk") or 30))
         realtime = bool(cfg.get("realtime", True))
         school_id = str(client.school_id or cfg.get("school_id") or "")
+        total_duration_s = points[-1]["runTime"] / 1000.0
+        self._set_progress(phase="running", sent=0, total=len(points), percent=1,
+                           target_km=round(float(_summary["mileage"]), 2),
+                           eta_s=int(total_duration_s) if realtime else 0)
         sent = 0
         while sent < len(points):
             part = points[sent:sent + chunk]
@@ -450,11 +525,12 @@ class RunEngine:
                 while True:
                     elapsed = max(time.monotonic() - started, time.time() - wall_started)
                     if elapsed - target_elapsed > 60:
-                        raise RuntimeError('运行中断超过 60 秒，已停止补传且不计本机完成；请保持应用前台亮屏，查看官方记录后再手动处理')
+                        raise RuntimeError('运行中断超过 60 秒，已停止补传且不计本机完成；请开启后台保活并忽略电池优化，查看官方记录后再手动处理')
+                    self._set_progress(eta_s=max(0, int(total_duration_s - elapsed)))
                     remaining = target_elapsed - elapsed
                     if remaining <= 0:
                         break
-                    time.sleep(min(remaining, 60))
+                    time.sleep(min(remaining, 15))
             payload = track_mod.build_points_payload(
                 cfg.get("user", ""), school_id, str(record_id), part,
                 track_mod.segment_summary(part), coordinate_system="WGS84")
@@ -462,10 +538,21 @@ class RunEngine:
             if realtime and max(time.monotonic()-started, time.time()-wall_started) - target_elapsed > 60:
                 raise RuntimeError('上传响应延迟超过 60 秒，已停止后续补传且不计本机完成；请先查看官方记录')
             tracker.update(part)  # Only acknowledged uploads contribute to the report.
-            self.log("上传点位 %d/%d" % (sent + len(part), len(points)))
-            if sent + len(part) == len(points):
+            uploaded = sent + len(part)
+            elapsed_now = max(time.monotonic() - started, time.time() - wall_started)
+            self._set_progress(
+                phase="running",
+                sent=uploaded,
+                total=len(points),
+                percent=min(99, max(1, int(round(uploaded / float(len(points)) * 100)))),
+                eta_s=max(0, int(total_duration_s - elapsed_now)) if realtime else 0,
+            )
+            self.log("上传点位 %d/%d" % (uploaded, len(points)))
+            if uploaded == len(points):
                 break
             sent += len(part) - 1       # 相邻分段共享边界点，统计不漏间隔
+
+        self._set_progress(phase="finishing", sent=len(points), total=len(points), percent=99, eta_s=0)
 
         duration = int(points[-1]["runTime"] / 1000)
         finish_payload = {

@@ -8,7 +8,7 @@ source.dir = build_src
 source.include_exts = py,html,css,js,json,txt,pem,png,svg,jpg,jpeg,ico,woff2,ttf
 source.exclude_dirs = bin, .buildozer, __pycache__
 
-version = 2.3.8
+version = 2.4.0
 icon.filename = %(source.dir)s/bumo/assets/web/brand/lily-android.png
 presplash.filename = %(source.dir)s/bumo/assets/web/flowers/startup.jpg
 presplash.color = #080B12
@@ -16,7 +16,7 @@ requirements = python3
 
 orientation = portrait
 fullscreen = 0
-android.permissions = INTERNET
+android.permissions = INTERNET, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, POST_NOTIFICATIONS, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 android.api = 33
 android.minapi = 24
 android.ndk_api = 24

@@ -17,13 +17,14 @@ class ManualModeTest(unittest.TestCase):
             engine = server.RunEngine(directory)
             engine.save_state({"auto_enabled": True, "weeks": {"old": []}})
             runtime = server.Runtime(directory)
-            with self.assertRaisesRegex(ValueError, "手动模式"):
-                runtime.start_auto()
-            self.assertIsNone(runtime._worker)
-            self.assertFalse(runtime.auto)
-            self.assertFalse(runtime.engine.state()["auto_enabled"])
-            self.assertEqual(runtime.engine.week_count(), 0)
-            self.assertEqual(runtime.engine.state()["weeks"], {"old": []})
+            try:
+                self.assertIsNone(runtime._worker)
+                self.assertFalse(runtime.auto)
+                self.assertFalse(runtime.engine.state()["auto_enabled"])
+                self.assertEqual(runtime.engine.week_count(), 0)
+                self.assertEqual(runtime.engine.state()["weeks"], {"old": []})
+            finally:
+                runtime.close()
 
 
 class ServerSmokeTest(unittest.TestCase):

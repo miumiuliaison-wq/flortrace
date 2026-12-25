@@ -5,7 +5,7 @@ window.BumoUI = (() => {
   let navigationGuard=null,mounted=false,current='home',navigating=false;
   function icon(name) {return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">${shapes[name] || shapes.route}</svg>`;}
   async function request(path,body,method) {
-    if(document.body.classList.contains('awaiting-confirmation') && ['/api/once','/api/toggle','/api/probe'].includes(path))throw new Error('请先阅读并确认使用说明');
+    if(document.body.classList.contains('awaiting-confirmation') && ['/api/once','/api/toggle','/api/probe','/api/schedule'].includes(path))throw new Error('请先阅读并确认使用说明');
     const response=await fetch(path,{method:method || (body===undefined?'GET':'POST'),headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
     const data=await response.json();
     if(!response.ok || data.ok===false)throw new Error(data.error || data.msg || '操作未完成，请重试');return data;

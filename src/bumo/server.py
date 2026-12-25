@@ -19,6 +19,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 from . import APP_NAME, __version__, config as config_mod
 from .engine import RunEngine
 from .map_service import MapService
+from .scheduler import WeeklyScheduler, RAN, WAITING_RANDOM, AUTH_EXPIRED, AUTO_PAUSED
 from .usage import DOC, DISCLAIMER, DISCLAIMER_LEAD
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "web")
@@ -50,7 +51,7 @@ white-space:pre-wrap;word-break:break-all;box-shadow:0 1px 3px rgba(0,0,0,.08)}<
 
 
 class Runtime:
-    """进程级状态：引擎与日志缓冲，任务仅由用户手动启动。"""
+    """进程级状态：引擎、日志缓冲、后台随机定时调度与保活状态同步。"""
 
     def __init__(self, base_dir: str, logger=None, engine=None, map_only=False):
         self.base_dir = base_dir
@@ -64,11 +65,20 @@ class Runtime:
                     previous_logger(line)
             engine._logger = shared_log
         self.maps = MapService(self.engine)
+        self.scheduler = WeeklyScheduler(self.engine)
         self.map_only = map_only
         self.auto = False
         self._worker = None
+        self._worker_lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
+        self.auto_paused_error = ""
+        self.background_alert = ""
+        self._last_heartbeat = time.time()
         if not map_only:
             self.engine.disable_legacy_auto()
+            if self.engine.cfg().get("auto_enabled"):
+                self._ensure_worker_started()
 
     # 日志同时进内存（给页面）、文件（给排查）、外部 logger
     def _tee(self, line: str) -> None:
@@ -78,12 +88,232 @@ class Runtime:
     def log(self, message: str) -> None:
         self.engine.log(str(message))
 
-    # Compatibility for older local clients; no scheduler is started.
-    def start_auto(self, interval_s: int = 600) -> None:
-        raise ValueError("已改为手动模式，请点击跑一次")
+    def _route_ready(self) -> bool:
+        try:
+            return bool(self.maps.context()["route"])
+        except Exception:
+            return False
+
+    def schedule_status(self, now: dt.datetime = None, persist_plan: bool = False) -> dict:
+        cfg = self.engine.cfg()
+        info = self.scheduler.evaluate_scheduled(
+            cfg,
+            now=now,
+            route_ready=self._route_ready(),
+            auth_state=self.engine.auth_state,
+            paused_error=self.auto_paused_error,
+            persist_plan=persist_plan and self.auto,
+        )
+        info["enabled"] = bool(self.auto)
+        info["keep_alive"] = bool(cfg.get("keep_alive", True))
+        return info
+
+    def _ensure_worker_started(self, interval_s: int = 15) -> None:
+        with self._worker_lock:
+            self.auto = True
+            self._stop_event.clear()
+            if self._worker is not None and self._worker.is_alive():
+                self._wake_event.set()
+                return
+            worker = threading.Thread(
+                target=self._scheduler_loop,
+                args=(max(1, int(interval_s)),),
+                name="FlortraceScheduler",
+                daemon=True,
+            )
+            self._worker = worker
+            worker.start()
+
+    def _on_auto_error(self, exc: Exception) -> None:
+        text = self.engine.redact(str(exc))
+        self.auto_paused_error = text
+        self.background_alert = "自动跑步失败已暂停：%s" % text
+
+    def _on_auto_done(self, record_id: str, km: float) -> None:
+        self.auto_paused_error = ""
+        self.background_alert = ""
+
+    def run_scheduler_step(self, now: dt.datetime = None) -> dict:
+        info = self.schedule_status(now=now, persist_plan=True)
+        if not self.auto:
+            return info
+        if info["status"] == AUTH_EXPIRED:
+            self.background_alert = info["message"]
+            return info
+        if info["should_run"] and not self.engine.running and not self.engine.checking:
+            self.scheduler.mark_plan_triggered(now=now)
+            self.log(info["message"])
+            submitted = self.engine.submit_run(
+                on_error=self._on_auto_error,
+                source="auto",
+                on_done=self._on_auto_done,
+            )
+            if not submitted:
+                self.log("已有任务进行中，跳过本次自动触发")
+        return info
+
+    def _scheduler_loop(self, interval_s: int = 15) -> None:
+        while not self._stop_event.is_set() and self.auto:
+            wait_s = float(interval_s)
+            try:
+                info = self.run_scheduler_step()
+                delta = info.get("seconds_until_trigger")
+                if isinstance(delta, (int, float)) and delta > 0:
+                    wait_s = min(float(interval_s), max(1.0, float(delta)))
+            except Exception as exc:
+                self._on_auto_error(exc)
+                self.log("自动调度异常，已暂停：%s" % exc)
+            self._wake_event.wait(timeout=wait_s)
+            self._wake_event.clear()
+
+    def start_auto(self, interval_s: int = 15) -> dict:
+        if self.map_only:
+            raise ValueError("地图预览模式不支持自动定时")
+        if self.engine.auth_state == "expired":
+            raise PermissionError("登录已失效，请先重新登录并检查")
+        cfg = self.engine.cfg()
+        cfg["auto_enabled"] = True
+        self.engine.save_cfg(cfg)
+        self.auto_paused_error = ""
+        self.background_alert = ""
+        self.auto = True
+        info = self.schedule_status(persist_plan=True)
+        self._ensure_worker_started(interval_s=interval_s)
+        self.log("已开启自动定时跑步：%s" % info["message"])
+        return info
 
     def stop_auto(self) -> None:
+        self.auto = False
+        self.auto_paused_error = ""
+        self._stop_event.set()
+        self._wake_event.set()
         self.engine.disable_legacy_auto()
+        cfg = self.engine.cfg()
+        if cfg.get("auto_enabled"):
+            cfg["auto_enabled"] = False
+            try:
+                self.engine.save_cfg(cfg)
+            except RuntimeError:
+                pass
+        self.log("已关闭自动定时跑步")
+
+    def update_schedule(self, body: dict) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("定时配置必须是 JSON 对象")
+        cfg = self.engine.cfg()
+        patch = {}
+        for key in ("auto_enabled", "keep_alive", "time_window", "schedule_days", "per_week", "allow_weekend"):
+            if key in body:
+                patch[key] = body[key]
+        if patch.get("auto_enabled") and self.engine.auth_state == "expired":
+            raise PermissionError("登录已失效，请先重新登录并检查")
+        merged = config_mod.apply_form(cfg, patch)
+        self.engine.save_cfg(merged)
+        if body.get("clear_alert"):
+            self.auto_paused_error = ""
+            self.background_alert = ""
+        if merged.get("auto_enabled"):
+            self.auto_paused_error = "" if body.get("clear_alert") or body.get("reroll") else self.auto_paused_error
+            self._ensure_worker_started()
+            if body.get("reroll"):
+                self.scheduler.ensure_daily_plan(merged, force_reroll=True, persist=True)
+                self.background_alert = ""
+            self._wake_event.set()
+            info = self.schedule_status(persist_plan=True)
+            self.log("定时设置已更新：%s" % info["message"])
+            return info
+        self.auto = False
+        self._stop_event.set()
+        self._wake_event.set()
+        if body.get("reroll"):
+            self.scheduler.ensure_daily_plan(merged, force_reroll=True, persist=True)
+        info = self.schedule_status(persist_plan=False)
+        self.log("定时与后台配置已保存")
+        return info
+
+    def keepalive_payload(self, wake: bool = False) -> dict:
+        self._last_heartbeat = time.time()
+        if wake and self.auto:
+            self._wake_event.set()
+        cfg = self.engine.cfg()
+        running = self.engine.running
+        checking = self.engine.checking
+        keep_alive = bool(cfg.get("keep_alive", True))
+        progress = self.engine.progress()
+        sched = self.schedule_status(persist_plan=False)
+        alert_text = self.background_alert or (
+            "登录已失效，请重新登录并检查" if self.engine.auth_state == "expired" else ""
+        )
+        progress_percent = -1
+        next_wake_s = 0
+        if running:
+            phase_labels = {
+                "preparing": "正在准备路线与参数",
+                "login": "正在验证登录会话",
+                "task": "正在读取学校跑步任务",
+                "starting": "正在创建跑步记录",
+                "running": "上传点位 %d/%d" % (progress["sent"], progress["total"]) if progress["total"] else "正在上传轨迹",
+                "finishing": "正在提交结束结算",
+            }
+            eta_min = max(1, (int(progress.get("eta_s") or 0) + 59) // 60) if progress.get("eta_s") else 0
+            suffix = (" · 约剩 %d 分钟" % eta_min) if eta_min else ""
+            title = "flortrace · 跑步中 %d%%" % int(progress.get("percent") or 0)
+            text = phase_labels.get(progress.get("phase"), "跑步进行中") + suffix
+            progress_percent = int(progress.get("percent") or 0)
+            next_wake_s = 5
+        elif checking:
+            title = "flortrace · 正在检查接口"
+            text = "只读验证账号与学校任务中…"
+            next_wake_s = 5
+        elif alert_text:
+            title = "flortrace · 需要注意"
+            text = alert_text
+            next_wake_s = 60 if self.auto else 0
+        elif self.auto:
+            title = "flortrace · 定时待机中"
+            if sched.get("status") == WAITING_RANDOM and sched.get("planned_time"):
+                text = "今日 %s 自动开跑（%s–%s 随机）· 后台在线" % (
+                    sched["planned_time"], sched["window"][0], sched["window"][1])
+                delta = sched.get("seconds_until_trigger")
+                if isinstance(delta, (int, float)) and delta > 0:
+                    next_wake_s = int(min(180, max(15, delta)))
+                else:
+                    next_wake_s = 20
+            else:
+                text = "%s · 下次：%s" % (sched.get("message") or "自动定时已开启", sched.get("next_run_label") or "待定")
+                next_wake_s = 180
+        elif keep_alive:
+            title = "flortrace · 后台在线"
+            text = "本地服务保持运行，切回即可继续"
+            next_wake_s = 0
+        else:
+            title = "flortrace"
+            text = "后台保活已关闭"
+            next_wake_s = 0
+
+        return {
+            "keep_service": bool(running or checking or self.auto or keep_alive),
+            "keep_alive": keep_alive,
+            "auto": bool(self.auto),
+            "running": running,
+            "checking": checking,
+            "need_wakelock": bool(running),
+            "title": title,
+            "text": text,
+            "progress_percent": progress_percent,
+            "alert": bool(alert_text),
+            "alert_text": alert_text,
+            "next_wake_s": next_wake_s,
+            "server_time": dt.datetime.now().strftime("%H:%M:%S"),
+        }
+
+    def close(self) -> None:
+        self.auto = False
+        self._stop_event.set()
+        self._wake_event.set()
+        worker = self._worker
+        if worker is not None and worker.is_alive() and worker is not threading.current_thread():
+            worker.join(timeout=1.5)
 
     # -------------------------------------------------------- 免责
     def disclaimer_path(self) -> str:
@@ -211,12 +441,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             state = rt.engine.state()
             cfg = rt.engine.cfg()
+            sched = rt.schedule_status(persist_plan=False)
             return self.send_payload(200, {
                 "week": rt.engine.iso_week(),
                 "done": rt.engine.week_count(state),
                 "per_week": int(cfg.get("per_week") or config_mod.DEFAULT_CONFIG["per_week"]),
                 "today": rt.engine.done_today(state),
-                "auto": False,
+                "auto": bool(rt.auto),
+                "keep_alive": bool(cfg.get("keep_alive", True)),
                 "running": rt.engine.running,
                 "version": __version__,
                 "route_ready": bool(rt.maps.context()["route"]),
@@ -224,7 +456,15 @@ class Handler(BaseHTTPRequestHandler):
                 "checking": rt.engine.checking,
                 "auth_error": rt.engine.diagnostics().get("error_kind", ""),
                 "auth_phase": rt.engine.diagnostics().get("phase", "idle"),
+                "progress": rt.engine.progress(),
+                "last_run": rt.engine.last_run(),
+                "schedule": sched,
+                "background_alert": rt.background_alert,
+                "server_time": dt.datetime.now().strftime("%H:%M:%S"),
             })
+        if path == "/api/keepalive":
+            wake = parse_qs(urlparse(self.path).query).get("wake", ["0"])[0] in ("1", "true", "yes")
+            return self.send_payload(200, rt.keepalive_payload(wake=wake))
         if path == "/api/diagnostics":
             return self.send_payload(200, rt.engine.diagnostics())
         if path == "/api/meta":
@@ -279,10 +519,33 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_payload(404, {"error": "map editor only"})
 
         if path == "/api/toggle":
-            if body.get("on"):
-                return self.send_payload(400, {"ok": False, "error": "已改为手动模式，请点击跑一次"})
+            if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+                return self.send_payload(400, {"ok": False, "error": "on 必须为布尔值"})
+            if body["on"]:
+                try:
+                    info = rt.start_auto()
+                except PermissionError as exc:
+                    return self.send_payload(401, {"ok": False, "error": str(exc)})
+                except (ValueError, RuntimeError, OSError) as exc:
+                    return self.send_payload(400, {"ok": False, "error": str(exc)})
+                return self.send_payload(200, {"ok": True, "auto": True, "schedule": info})
             rt.stop_auto()
-            return self.send_payload(200, {"ok": True, "auto": False})
+            return self.send_payload(200, {"ok": True, "auto": False, "schedule": rt.schedule_status(persist_plan=False)})
+
+        if path == "/api/schedule":
+            try:
+                info = rt.update_schedule(body)
+            except PermissionError as exc:
+                return self.send_payload(401, {"ok": False, "error": str(exc)})
+            except RuntimeError as exc:
+                return self.send_payload(409, {"ok": False, "error": str(exc)})
+            except (ValueError, TypeError, OSError) as exc:
+                return self.send_payload(400, {"ok": False, "error": str(exc)})
+            return self.send_payload(200, {"ok": True, "auto": bool(rt.auto), "schedule": info})
+
+        if path == "/api/heartbeat":
+            wake = bool(body.get("wake", True)) if isinstance(body, dict) else True
+            return self.send_payload(200, rt.keepalive_payload(wake=wake))
 
         if path == "/api/once":
             if rt.engine.auth_state == "expired":
@@ -294,6 +557,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/probe":
             if not isinstance(body, dict) or ("reauth" in body and not isinstance(body["reauth"], bool)):
                 return self.send_payload(400, {"ok": False, "error": "reauth 必须为布尔值"})
+            if body.get("reauth", False):
+                rt.auto_paused_error = ""
+                rt.background_alert = ""
             if not rt.engine.submit_probe(reauth=body.get("reauth", False)):
                 return self.send_payload(409, {"ok": False, "error": "已有运行或检查进行中，请等待结束"})
             return self.send_payload(200, {"ok": True})
@@ -301,11 +567,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/config":
             try:
                 cfg = config_mod.apply_form(rt.engine.cfg(), body)
+                if cfg.get("auto_enabled") and rt.engine.auth_state == "expired":
+                    return self.send_payload(401, {"ok": False, "error": "登录已失效，请先重新登录并检查"})
                 rt.engine.save_cfg(cfg)
             except RuntimeError as exc:
                 return self.send_payload(409, {"ok": False, "error": str(exc)})
-            except (ValueError, TypeError, OSError):
-                return self.send_payload(400, {"ok": False, "error": "配置未保存，请检查输入和本机存储后重试"})
+            except (ValueError, TypeError, OSError) as exc:
+                return self.send_payload(400, {"ok": False, "error": str(exc) or "配置未保存，请检查输入和本机存储后重试"})
+            if cfg.get("auto_enabled"):
+                rt._ensure_worker_started()
+                rt._wake_event.set()
+            elif "auto_enabled" in body:
+                rt.auto = False
+                rt._stop_event.set()
+                rt._wake_event.set()
             rt.log("配置已保存")
             return self.send_payload(200, {"ok": True})
 

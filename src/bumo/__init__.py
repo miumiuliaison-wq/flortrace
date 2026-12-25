@@ -16,5 +16,5 @@ gui         桌面面板（tkinter）
 cli         命令行入口
 """
 
-__version__ = "2.3.8"
+__version__ = "2.4.0"
 APP_NAME = "flortrace"

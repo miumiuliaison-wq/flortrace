@@ -115,11 +115,13 @@ class ManualHttpTest(unittest.TestCase):
                     action.assert_called_once()
                     release.set()
                     self.assertTrue(engine._run_lock.acquire(timeout=3)); engine._run_lock.release()
-                with self.assertRaises(urllib.error.HTTPError) as error:
-                    post('/api/toggle', {'on': True})
-                self.assertEqual(error.exception.code, 400)
-                self.assertTrue(post('/api/toggle', {'on': False})['ok'])
+                toggled = post('/api/toggle', {'on': True})
+                self.assertTrue(toggled['ok'])
+                self.assertTrue(toggled['auto'])
+                stopped = post('/api/toggle', {'on': False})
+                self.assertTrue(stopped['ok'])
+                self.assertFalse(stopped['auto'])
                 self.assertFalse(engine.running)
-                self.assertIsNone(httpd.RequestHandlerClass.runtime._worker)
             finally:
+                httpd.RequestHandlerClass.runtime.close()
                 release.set(); httpd.shutdown(); httpd.server_close()
