@@ -318,6 +318,9 @@ class AndroidShellPatch240Test(unittest.TestCase):
         self.assertIn("org.kivy.android.FlortraceKeepAliveService", patched_manifest)
         self.assertIn("org.kivy.android.FlortraceWakeReceiver", patched_manifest)
 
+        patched_build = prepare_android_shell.patch_build_py("        shprint(host_python, '-m', 'venv', 'venv')\n")
+        self.assertIn("'--clear', 'venv'", patched_build)
+
 
 if __name__ == "__main__":
     unittest.main()

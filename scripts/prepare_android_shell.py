@@ -13,6 +13,7 @@ ACTIVITY = Path("src/main/java/org/kivy/android/PythonActivity.java")
 SERVICE = Path("src/main/java/org/kivy/android/FlortraceKeepAliveService.java")
 RECEIVER = Path("src/main/java/org/kivy/android/FlortraceWakeReceiver.java")
 MANIFEST = Path("templates/AndroidManifest.tmpl.xml")
+P4A_BUILD_PY = Path("pythonforandroid/build.py")
 
 LOADER = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>flortrace</title><link rel="stylesheet" href="_loading_style.css"></head><body><main><img src="flortrace-startup.jpg" alt="蓝色花卉"><h1>flortrace</h1><p role="status">正在准备，请稍候…</p></main></body></html>"""
 STYLE = """html,body{margin:0;height:100%;overflow:hidden;background:#080b12;color:#f4f7fb;font-family:serif}main{height:100%;position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;box-sizing:border-box;padding:0 24px max(48px,env(safe-area-inset-bottom))}img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}main::after{content:"";position:absolute;inset:55% 0 0;background:linear-gradient(transparent,#080b12b3);z-index:-1}h1{font-size:32px;font-weight:400;letter-spacing:.04em;margin:12px 0 0}p{font:14px sans-serif;color:#c7d3e8;margin:12px 0}"""
@@ -457,6 +458,13 @@ public class FlortraceWakeReceiver extends BroadcastReceiver {
 '''
 
 
+def patch_build_py(text: str) -> str:
+    """Ensure dual-arch builds clear p4a's build venv so ensurepip does not corrupt upgraded pip."""
+    anchor = "        shprint(host_python, '-m', 'venv', 'venv')"
+    assert text.count(anchor) == 1, "Unsupported p4a build.py venv template"
+    return text.replace(anchor, "        shprint(host_python, '-m', 'venv', '--clear', 'venv')")
+
+
 def patch_manifest(text: str) -> str:
     anchor = """                  {% if args.activity_launch_mode %}
                   android:launchMode="{{ args.activity_launch_mode }}"
@@ -847,6 +855,10 @@ def main():
     manifest_src = args.upstream / relative / MANIFEST
     manifest_text = manifest_src.read_text(encoding="utf-8")
     patched_manifest = patch_manifest(manifest_text)
+    build_py_src = args.upstream / P4A_BUILD_PY
+    if build_py_src.is_file():
+        patched_build_py = patch_build_py(build_py_src.read_text(encoding="utf-8"))
+        (fork / P4A_BUILD_PY).write_text(patched_build_py, encoding="utf-8")
     destinations = [fork / relative]
     platform = args.work / ".buildozer/android/platform"
     destinations += list(platform.glob("build-*/build/bootstrap_builds/webview"))
