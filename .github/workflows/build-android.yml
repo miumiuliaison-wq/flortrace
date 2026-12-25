@@ -54,9 +54,10 @@ jobs:
         with:
           path: |
             ~/.buildozer
-            ~/.cache/flortrace-android
-          key: android-ndk28c-api33-${{ hashFiles('android/buildozer.spec', 'requirements-android.txt', 'scripts/prepare_android_shell.py') }}
+            ~/flortrace-android-build
+          key: android-v2-ndk28c-api33-${{ hashFiles('android/buildozer.spec', 'requirements-android.txt', 'scripts/prepare_android_shell.py') }}
           restore-keys: |
+            android-v2-ndk28c-api33-
             android-ndk28c-api33-
 
       - name: Install buildozer toolchain
@@ -70,6 +71,7 @@ jobs:
       - name: Build Android debug APK
         env:
           FLORTRACE_APP_SECRET: ${{ secrets.FLORTRACE_APP_SECRET }}
+          BUMO_WSL_DIR: /home/runner/flortrace-android-build
         run: |
           source .venv-android/bin/activate
           unset ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK_LATEST_HOME LD_LIBRARY_PATH
@@ -92,8 +94,8 @@ jobs:
         with:
           path: |
             ~/.buildozer
-            ~/.cache/flortrace-android
-          key: android-ndk28c-api33-${{ hashFiles('android/buildozer.spec', 'requirements-android.txt', 'scripts/prepare_android_shell.py') }}
+            ~/flortrace-android-build
+          key: android-v2-ndk28c-api33-${{ hashFiles('android/buildozer.spec', 'requirements-android.txt', 'scripts/prepare_android_shell.py') }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

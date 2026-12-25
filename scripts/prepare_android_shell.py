@@ -698,6 +698,17 @@ def patch_activity(text: str) -> str:
                                             removeLoadingScreen();
                                         }
                                     });
+                                    getWindow().getDecorView().postDelayed(new Runnable() {
+                                        @Override public void run() {
+                                            if (!mFloralReleased) {
+                                                mFloralPageReady = true;
+                                                if (mFloralShownAt == 0) {
+                                                    mFloralShownAt = SystemClock.elapsedRealtime() - 2000L;
+                                                }
+                                                removeLoadingScreen();
+                                            }
+                                        }
+                                    }, 600L);
                                 }
                             }
 """)
@@ -818,6 +829,9 @@ def patch_activity(text: str) -> str:
             brand.addView(status);
             android.widget.FrameLayout.LayoutParams position = new android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM);
             mFloralOverlay.addView(brand, position);
+            if (mFloralShownAt == 0) {
+                mFloralShownAt = SystemClock.elapsedRealtime();
+            }
         }
         if (mLayout == null) {
             setContentView(mFloralOverlay);

@@ -21,9 +21,39 @@ BUILD_DIR = ROOT / "android" / "build_src"
 
 ENTRY = '''# -*- coding: utf-8 -*-
 """安卓入口：p4a 从这里启动 Python，随后由本地服务接管。"""
-from bumo.server import main
+import os
+import traceback
 
-main()
+try:
+    from bumo.server import main
+    main()
+except Exception:
+    tb = traceback.format_exc()
+    base = os.environ.get("ANDROID_PRIVATE") or os.getcwd()
+    try:
+        with open(os.path.join(base, "import_error.log"), "w", encoding="utf-8") as fh:
+            fh.write(tb)
+    except OSError:
+        pass
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import html as _html
+    page = (
+        "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>flortrace · 启动失败</title></head><body style='padding:20px;font-family:sans-serif'>"
+        "<h2>启动失败</h2><pre style='white-space:pre-wrap;word-break:break-all'>"
+        + _html.escape(tb) + "</pre></body></html>"
+    ).encode("utf-8")
+    class _ErrHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+    HTTPServer(("127.0.0.1", 5000), _ErrHandler).serve_forever()
 '''
 
 
