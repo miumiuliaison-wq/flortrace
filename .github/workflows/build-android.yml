@@ -3,13 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "android/**"
-      - "scripts/prepare_android*.py"
-      - "scripts/build_android.sh"
-      - "requirements-android.txt"
-      - ".github/workflows/build-android.yml"
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       include_protocol_config:
@@ -17,6 +11,9 @@ on:
         required: false
         default: false
         type: boolean
+
+permissions:
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -106,3 +103,36 @@ jobs:
             android/bin/*.apk
             android/bin/SHA256SUMS.txt
           retention-days: 30
+
+      - name: Publish GitHub Release for tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK_PATH="$(ls android/bin/*.apk | head -n 1)"
+          RELEASE_APK="android/bin/flortrace-${TAG#v}-arm64-armeabi-v7a.apk"
+          cp "$APK_PATH" "$RELEASE_APK"
+          sha256sum "$RELEASE_APK" > android/bin/SHA256SUMS.txt
+          NOTES_FILE="/tmp/release-notes.md"
+          {
+            echo "## flortrace ${TAG}"
+            echo ""
+            echo "- 新增 Android 同进程后台保活前台服务（常驻通知栏、跑步期自动防休眠、返回键转入后台、电池优化与通知权限引导）"
+            echo "- 新增时间段随机触发自动定时跑步（起止时间段、星期选择、每周目标天数、每日随机计划与重随、401/异常自动暂停提醒）"
+            echo "- 优化手机端首页控制中心、实时进度条与结构化设置页面"
+            echo ""
+            echo "### SHA-256"
+            echo '```text'
+            cat android/bin/SHA256SUMS.txt
+            echo '```'
+          } > "$NOTES_FILE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RELEASE_APK" android/bin/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "flortrace ${TAG}" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" "$RELEASE_APK" android/bin/SHA256SUMS.txt \
+              --title "flortrace ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+          fi

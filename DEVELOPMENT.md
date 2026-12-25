@@ -1,8 +1,8 @@
 # 换电脑继续开发
 
-仓库根目录现已包含 flortrace 2.3.8 的完整开发工程。`src/bumo/` 是 Python 核心与应用资源，`android/` 和 `scripts/` 提供 WebView 外壳补丁与构建入口，`tests/` 提供本地测试。原来的 `source/` 仍可单独运行地图组件。
+仓库根目录现已包含 flortrace 2.4.0 的完整开发工程。`src/bumo/` 是 Python 核心与应用资源，`android/` 和 `scripts/` 提供 WebView 后台保活外壳补丁与构建入口，`.github/workflows/build-android.yml` 提供云端双架构 APK 自动打包与 Release 发布，`tests/` 提供本地测试。原来的 `source/` 仍可单独运行地图组件。
 
-当前源码基于已发布的 2.3.8。后台服务与按服务端完成状态停止的定时功能仍待实现，当前代码保持手动运行。
+当前源码为 2.4.0，已包含 Android 后台保活前台服务、时间段随机自动定时跑步及手机端界面优化。
 
 ## 下载工程
 
