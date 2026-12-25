@@ -1,0 +1,7 @@
+{
+  "name": "flortrace-route-vendor",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {"@turf/buffer": "7.2.0"},
+  "devDependencies": {"esbuild": "0.25.12"}
+}

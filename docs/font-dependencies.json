@@ -1,0 +1,10 @@
+[
+  {
+    "url": "https://api.github.com/repos/indestructible-type/Bodoni/contents/fonts/ttf/BodoniModa-Regular.ttf?ref=30ce6cdc354ef179a3b72ba0f0e71826e599348c",
+    "sha256": "dd9660ca406734a3b64f5b6c3a7a823c624f17479235761e82862e61ecdbaf57"
+  },
+  {
+    "url": "https://api.github.com/repos/indestructible-type/Bodoni/contents/OFL.txt?ref=30ce6cdc354ef179a3b72ba0f0e71826e599348c",
+    "sha256": "86279342767d5f3e6b07b49dd591f196dcb0ec9ec8b9ea339c09221e61863d46"
+  }
+]

@@ -10,3 +10,31 @@ device-identity.json
 *.apk
 *.jks
 *.keystore
+
+# Local credentials and deployment state
+protocol.local.json
+.env
+.env.*
+!.env.example
+state.json
+map-search-cache.json
+checkpoint-task.json
+route-defaults.json
+.disclaimer
+import_error.log
+_runtime/
+# Android and Python output
+android/build_src/
+android/bin/
+android/.buildozer/
+.buildozer/
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+node_modules/
+# Signing credentials and private key material
+*.p12
+*.pfx
+*.key

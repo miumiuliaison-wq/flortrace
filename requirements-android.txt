@@ -1,0 +1,13 @@
+buildozer==1.5.0
+Cython==0.29.36
+appdirs
+colorama
+jinja2
+sh
+meson
+ninja
+build
+toml
+packaging
+wheel>=0.43
+setuptools>=68,<81

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bumo"
+version = "2.3.8"
+description = "flortrace · 校园跑步数据生成与自检客户端"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Internal" }
+authors = [{ name = "bumo" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+bumo = "bumo.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+bumo = ["assets/presets/*", "assets/web/*", "assets/web/brand/*", "assets/web/fonts/*", "assets/web/flowers/*", "assets/web/vendor/*/*", "assets/web/vendor/leaflet/images/*", "vendor/**/*.py", "vendor/gmssl/*.py", "vendor/*.pem", "vendor/*LICENSE*.txt"]

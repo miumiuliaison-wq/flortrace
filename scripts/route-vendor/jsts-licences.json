@@ -1,0 +1,17 @@
+[
+  {
+    "url": "https://github.com/bjornharrtell/jsts/blob/2.7.1/LICENSE_EDLv1.txt",
+    "git_blob": "52646c2d14510e4bf4342df7249d46166b971741",
+    "sha256": "e67a91b5489cd78292d2654f1b587fe68296e28df7c766b9b675614fbdce4fd1"
+  },
+  {
+    "url": "https://github.com/bjornharrtell/jsts/blob/2.7.1/LICENSE_EPLv1.txt",
+    "git_blob": "7d4492157d8c054b675d8c15e1c885953b851222",
+    "sha256": "0dba9cd5bc833d6a40f5f5a34db70e37b6ce1cd337dbc2f06ccf1dbc521d2079"
+  },
+  {
+    "url": "https://github.com/bjornharrtell/jsts/blob/2.7.1/license.txt",
+    "git_blob": "10e3005017f699b4f7f385b3dad55d591885b04d",
+    "sha256": "f547c81baffb14b1516e40ef2304aeff0fed0c94b84748e333ad8d8191e90d3f"
+  }
+]

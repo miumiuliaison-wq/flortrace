@@ -10,9 +10,11 @@
 
 当前版本 **2.3.8**，适配云运动 3.6.7。Release 提供同时包含 arm64-v8a、armeabi-v7a 的通用 APK，Android 7.0 及以上系统可安装。已有用户请直接覆盖安装，保留账号、路线和历史。APK 的 SHA-256 见 Release 说明。
 
-仓库的 `main` 分支提供可独立运行的地图源码，包含路线绘制、预览和本地收藏。2.3.8 APK 继续通过 Release 分发，地图源码的功能和运行方法见下方入口。
+仓库的 `main` 分支现已提供 flortrace 2.3.8 完整开发工程，包含 Python 核心、网页与地图、Windows 面板、Android 外壳、资源、构建脚本和测试。换电脑后可以克隆仓库继续开发，私有联调配置和签名文件需单独安全迁移。
 
-[浏览地图源码和运行说明](source/README.md)
+[完整开发与迁移说明](DEVELOPMENT.md) · [查看应用源码](src/bumo) · [下载主分支源码 ZIP](https://github.com/miumiuliaison-wq/flortrace/archive/refs/heads/main.zip)
+
+后台服务和定时运行升级尚未完成，本次公开的是当前 2.3.8 开发基线。
 
 ## 登录失败与多手机使用
 

@@ -1,0 +1,103 @@
+{
+  "package": "@turf/buffer",
+  "version": "7.2.0",
+  "source": "https://github.com/Turfjs/turf/tree/v7.2.0/packages/turf-buffer",
+  "bundle_sha256": "bf402100b2d02c80b8e0706d43ce409badcf14bc24cdea8449791173e05d9f32",
+  "jsts_licences": [
+    {
+      "url": "https://github.com/bjornharrtell/jsts/blob/2.7.1/LICENSE_EDLv1.txt",
+      "git_blob": "52646c2d14510e4bf4342df7249d46166b971741",
+      "sha256": "e67a91b5489cd78292d2654f1b587fe68296e28df7c766b9b675614fbdce4fd1"
+    },
+    {
+      "url": "https://github.com/bjornharrtell/jsts/blob/2.7.1/LICENSE_EPLv1.txt",
+      "git_blob": "7d4492157d8c054b675d8c15e1c885953b851222",
+      "sha256": "0dba9cd5bc833d6a40f5f5a34db70e37b6ce1cd337dbc2f06ccf1dbc521d2079"
+    },
+    {
+      "url": "https://github.com/bjornharrtell/jsts/blob/2.7.1/license.txt",
+      "git_blob": "10e3005017f699b4f7f385b3dad55d591885b04d",
+      "sha256": "f547c81baffb14b1516e40ef2304aeff0fed0c94b84748e333ad8d8191e90d3f"
+    }
+  ],
+  "dependencies": [
+    {
+      "package": "@turf/bbox",
+      "version": "7.4.0",
+      "integrity": "sha512-yOX9lALc2GmjYUIE99+nRj7eZA7eDtx7Ixu/hrgIo+YqHvL1reaPVTC9rQWMHMm0pH0/WHjzk8uOpAHjptrudQ==",
+      "license": "MIT"
+    },
+    {
+      "package": "@turf/buffer",
+      "version": "7.2.0",
+      "integrity": "sha512-QH1FTr5Mk4z1kpQNztMD8XBOZfpOXPOtlsxaSAj2kDIf5+LquA6HtJjZrjUngnGtzG5+XwcfyRL4ImvLnFjm5Q==",
+      "license": "MIT"
+    },
+    {
+      "package": "@turf/center",
+      "version": "7.4.0",
+      "integrity": "sha512-JVuTaIdnQtmTV8eQfVxqza1okKiaFzgVeIA6Xoy/u6aBMxg2+oBpS6GcHZkEqR8OapPWValB1AYYqimUSiyOXw==",
+      "license": "MIT"
+    },
+    {
+      "package": "@turf/clone",
+      "version": "7.4.0",
+      "integrity": "sha512-IfYnuil7XYJauy3crzIYEr26QkmBiTgFdGfYwUUe3S6dawX+lyb3vhuaYyssEPcCJq83g0G7hwxZy7141Mmzjg==",
+      "license": "MIT"
+    },
+    {
+      "package": "@turf/helpers",
+      "version": "7.4.0",
+      "integrity": "sha512-7PAwLZqOdRzTI5g9bHvUwlloAXPDH/mlajtryk0tw4ZwGMtmXsAyF4QundsAMfy4u48Fyd3AUqMXY0SMxqJGWg==",
+      "license": "MIT"
+    },
+    {
+      "package": "@turf/jsts",
+      "version": "2.7.2",
+      "integrity": "sha512-zAezGlwWHPyU0zxwcX2wQY3RkRpwuoBmhhNE9HY9kWhFDkCxZ3aWK5URKwa/SWKJbj9aztO+8vtdiBA28KVJFg==",
+      "license": "(EDL-1.0 OR EPL-1.0)"
+    },
+    {
+      "package": "@turf/meta",
+      "version": "7.4.0",
+      "integrity": "sha512-3cLUvlEyDuSnMSzrjhaLAEiYR8xhbfWyTVQlrlEw40xL81d4KF4PqUWbjTXKpXZStdYbet2GCurl79KMypNw6g==",
+      "license": "MIT"
+    },
+    {
+      "package": "@turf/projection",
+      "version": "7.4.0",
+      "integrity": "sha512-ZS932qM+18V1UBvNlrNXUCD7mh9CzQqZzw/ElVtb0kAk6N00FYQ9bo26Cca08UZKXh3rZqG/e4eCK74JNGS4Zg==",
+      "license": "MIT"
+    },
+    {
+      "package": "@types/geojson",
+      "version": "7946.0.16",
+      "integrity": "sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==",
+      "license": "MIT"
+    },
+    {
+      "package": "d3-array",
+      "version": "1.2.4",
+      "integrity": "sha512-KHW6M86R+FUPYGb3R5XiYjXPq7VzwxZ22buHhAEVG5ztoEcZZMLov530mmccaqA1GghZArjQV46fuc8kUqhhHw==",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "package": "d3-geo",
+      "version": "1.7.1",
+      "integrity": "sha512-O4AempWAr+P5qbk2bC2FuN/sDW4z+dN2wDf9QV3bxQt4M5HfOEeXLgJ/UKQW0+o1Dj8BE+L5kiDbdWUMjsmQpw==",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "package": "jsts",
+      "version": "2.7.1",
+      "integrity": "sha512-x2wSZHEBK20CY+Wy+BPE7MrFQHW6sIsdaGUMEqmGAio+3gFzQaBYPwLRonUfQf9Ak8pBieqj9tUofX1+WtAEIg==",
+      "license": "(EDL-1.0 OR EPL-1.0)"
+    },
+    {
+      "package": "tslib",
+      "version": "2.8.1",
+      "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
+      "license": "0BSD"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+[
+  {
+    "package": "leaflet",
+    "version": "1.9.4",
+    "url": "https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz",
+    "integrity": "sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==",
+    "sha256": "84c65a256e50657896f54c33bd857b6849ebe94c817803be818bf32a3dde0b77"
+  },
+  {
+    "package": "@geoman-io/leaflet-geoman-free",
+    "version": "2.18.3",
+    "url": "https://registry.npmjs.org/@geoman-io/leaflet-geoman-free/-/leaflet-geoman-free-2.18.3.tgz",
+    "integrity": "sha512-XzxSKRk2UJUVeGiOt1jU2hyo412Qee1Q0Xsfw4A2r8EoUIo48XKSWfusYe7E53fSPr0aYgZxPevnFdcUXimpdA==",
+    "sha256": "6aedf03fd57a15a280922e13f570eb93c298c560073934067199f902349cfb67"
+  },
+  {
+    "repository": "https://github.com/wandergis/coordtransform",
+    "commit": "606c6f3b57b6f1d60458793fea39928d2b11b637",
+    "index_js_sha256": "e941a1a5825c1a615eb3e986a0bfa95b5cba03f6aa89fb20cf3be33259fb897c"
+  },
+  {
+    "package": "leaflet-providers",
+    "version": "2.0.0",
+    "url": "https://registry.npmjs.org/leaflet-providers/-/leaflet-providers-2.0.0.tgz",
+    "integrity": "sha512-CWwKEnHd66Qsx0m4o5q5ZOa60s00B91pMxnlr4Y22msubfs7dhbZhdMIz8bvZQkrZqi67ppI1fsZRS6vtrLcOA==",
+    "sha256": "8617b2141a9d2e9700c0593199b5b325d451eec2b5fc2da4fe4c1cda2f7d2831"
+  },
+  {
+    "package": "leaflet.tilelayer.fallback",
+    "version": "1.0.4",
+    "url": "https://registry.npmjs.org/leaflet.tilelayer.fallback/-/leaflet.tilelayer.fallback-1.0.4.tgz",
+    "integrity": "sha512-6X/pkgCYsKx0EIIVun790h0OH24wvT0KPwYUcu2xp9gMZJjLA57WeTtqR0IGqnUlrReU2sM7xu7kmkygNytXuQ==",
+    "sha256": "9c3ac41b2c37eb38342b38ac12f2da2a0a993e4dac76cf996091b66619811ac2"
+  }
+]

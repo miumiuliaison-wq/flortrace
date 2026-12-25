@@ -1,0 +1,25 @@
+const {chromium}=require('playwright'),assert=require('assert/strict'),fs=require('fs');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true}),context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const page=await context.newPage(),base='http://127.0.0.1:18514',errors=[],business=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await context.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();if(['/api/once','/api/probe'].includes(u.pathname)){business.push(u.pathname);return r.abort();}return r.continue();});
+ const meta=await(await context.request.get(base+'/api/meta')).json();await page.route('**/api/meta',r=>r.fulfill({json:{...meta,need_disclaimer:false}}));
+ let data=await(await context.request.get(base+'/api/map/context')).json();assert.equal(data.route,null);assert.equal(data.school_name,'');
+ const checkpoints=Array.from({length:6},(_,i)=>({lng:117.201+(i%2)*.001,lat:31.774+Math.floor(i/2)*.0005,index:i+1,radius_m:20}));
+ await page.route('**/api/map/context',async r=>{const result=await r.fetch(),j=await result.json();return r.fulfill({json:{...j,checkpoints}});});
+ await page.route('**/api/map/search?*',r=>r.fulfill({json:{results:[]}}));
+ await page.goto(base+'/map');await page.locator('.leaflet-container').waitFor();assert.equal(await page.locator('#placeQuery').inputValue(),'合肥工业大学翡翠湖校区');
+ await page.locator('#stepTab1').click();assert.equal(await page.locator('.start-label').count(),6);await page.locator('#showCheckpoints').uncheck();assert.equal(await page.locator('.start-label').count(),0);await page.locator('#showCheckpoints').check();assert.equal(await page.locator('.start-label').count(),6);await page.locator('#showCheckpointRanges').uncheck();await page.locator('#showCheckpointRanges').check();
+ await context.request.post(base+'/api/config',{data:{school_name:'Fixture'}});
+ const route={type:'Feature',geometry:{type:'LineString',coordinates:[[117.2,31.77],[117.201,31.77],[117.201,31.771],[117.2,31.771],[117.2,31.77]]},properties:{school_id:'',school_name:'Fixture',campus:'Fixture ground',crs:'WGS84',confirmed:true}};
+ await page.goto(base+'/map');await page.locator('.leaflet-container').waitFor();
+ await page.locator('#importRoute').setInputFiles({name:'fixture.geojson',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(route))});
+ await page.locator('#libraryState').filter({hasText:'1 条'}).waitFor();await page.locator('#routeBackupText').fill(JSON.stringify(route));await page.locator('#importRouteText').click();await page.locator('#loadLibraryRoute').click();assert.equal(await page.locator('#campusConfirmed').isChecked(),false);
+ await page.locator('#campusConfirmed').check();await page.locator('#stepTab2').click();await page.locator('#saveRoute').click();await page.locator('#saveState').filter({hasText:'已保存'}).waitFor();
+ await page.reload();await page.locator('#saveState').filter({hasText:'已恢复'}).waitFor();
+ await page.locator('#stepTab2').click();const downloadPromise=page.waitForEvent('download');await page.locator('#exportRoute').click();const download=await downloadPromise;assert.equal(download.suggestedFilename(),'flortrace-route.geojson');assert.deepEqual(JSON.parse(await page.locator('#routeBackupText').inputValue()).geometry,route.geometry);
+ await page.locator('#stepTab0').click();fs.mkdirSync('_runtime/ui-browser-2.3.5',{recursive:true});await page.screenshot({path:'_runtime/ui-browser-2.3.5/library.png'});
+ assert.deepEqual(errors,[]);assert.deepEqual(business,[]);fs.writeFileSync('_runtime/ui-browser-2.3.5/results.json',JSON.stringify({fresh_defaults:true,checkpoint_toggles:true,import_call_confirm_save_reload_export:true,business_requests:business,javascript_errors:errors},null,2));
+ await browser.close();console.log('Library and toggles browser checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});

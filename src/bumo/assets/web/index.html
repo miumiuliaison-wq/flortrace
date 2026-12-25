@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN" class="mdui-theme-light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>flortrace</title>
+<link rel="icon" href="/static/brand/lily-icon.png"><link rel="stylesheet" href="/static/vendor/mdui/mdui.css"><link rel="stylesheet" href="/static/theme.css"><link rel="stylesheet" href="/static/style.css"></head>
+<body class="panel-page awaiting-confirmation">
+<div id="shell"></div>
+<div class="app-content">
+ <header class="app-header"><div class="header-mark"><img src="/static/brand/lily-icon.png" alt="白百合"><span class="header-title" id="pageTitle">flortrace</span></div><span class="app-version">v<span id="ver">—</span></span></header>
+ <main>
+  <div id="homeView" class="view home-view">
+   <section class="floral-hero"><div class="hero-copy"><p class="school-name" id="homeSchool">你的日常路线</p><h1 lang="en">Routes<br>in Bloom</h1><p class="hero-caption">循着熟悉的路线，记录每一次完成。</p><a href="/map" class="hero-link" data-navigation>查看我的路线 <span aria-hidden="true">↗</span></a></div><img class="hero-flower" src="/static/flowers/bloom.jpg" alt="蓝白花卉"></section>
+   <section class="today-strip" aria-label="今日与路线状态"><div><span class="status-dot" id="todayDot"></span><span class="muted">今日</span><strong id="todayText">读取中</strong></div><a href="/map" data-navigation><span class="muted">路线</span><strong id="routeText">读取中</strong><span aria-hidden="true">↗</span></a></section>
+   <section class="week-section"><div class="section-heading"><h2>这一周，慢慢积累</h2><span id="weekLabel" class="muted">—</span></div><div class="week-content"><div class="week-number"><strong id="weekDone">—</strong><span>天</span></div><div class="week-track"><div class="petal-progress" id="petalProgress" role="progressbar" aria-label="本周完成天数" aria-valuemin="0" aria-valuemax="7" aria-valuenow="0"></div><p id="prog" class="muted">读取本周进度…</p></div></div></section>
+   <section class="calendar-section" aria-labelledby="calendarTitle"><div class="section-heading"><div><h2 id="calendarTitle">跑步日历</h2><p class="calendar-caption">每天标记一次 · 展示最后一次本机成功记录</p></div><button class="calendar-today" id="calendarToday">回到本月</button></div><div class="calendar-toolbar"><button id="calendarPrev" class="calendar-arrow" aria-label="上个月">‹</button><h3 id="calendarMonth" aria-live="polite"></h3><button id="calendarNext" class="calendar-arrow" aria-label="下个月">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div><div class="calendar-grid" id="calendarGrid" role="group" aria-label="跑步日期"></div><div class="calendar-detail" id="calendarDetail" role="status">选择日期查看记录。</div><p id="calendarError" class="error-text" role="alert" hidden></p></section>
+   <section class="action-section"><div class="auto-row"><div><h2>手动运行</h2><p id="stateText">读取中…</p></div></div><div class="main-actions"><mdui-button id="runOnce" data-act="once">跑一次</mdui-button><mdui-button id="reauthHome" data-act="reauth" hidden>重新登录并检查</mdui-button><mdui-button variant="outlined" href="/map">编辑路线</mdui-button></div><p id="homeHint" class="action-note">操作结果可在日志中查看。</p></section>
+   <footer class="home-footer"><span>按自己的节奏，向前一点。</span><a href="/panel#logs">查看运行日志</a></footer>
+  </div>
+  <section id="logsView" class="view inner-view" hidden><div class="page-intro"><p>每一步，都有迹可循。</p><h1 lang="en">Activity Log</h1></div><div class="log-toolbar"><span id="logCount" class="muted">读取中…</span><mdui-button variant="outlined" data-act="log">刷新日志</mdui-button></div><pre id="log" class="log-content" aria-label="运行日志">读取中…</pre></section>
+  <section id="settingsView" class="view inner-view" hidden><div class="page-intro"><p>账号、偏好与日常节奏。</p><h1 lang="en">Preferences</h1></div><form id="configForm"><div id="configBody"></div><div class="settings-save"><span id="configState" role="status">设置保存在本机。</span><mdui-button type="submit" id="configSave">保存设置</mdui-button></div></form><section class="tools-section"><h2>帮助与维护</h2><div class="guide-entry"><img src="/static/floral.svg" alt="" aria-hidden="true"><div><h3>使用之前，先读说明</h3><p>重要提醒、隐私说明与版本下载。</p></div><mdui-button data-act="doc">使用说明</mdui-button></div><p id="authStatus" role="status">尚未登录</p><div class="maintenance-actions"><mdui-button variant="outlined" data-act="probe">检查接口</mdui-button><mdui-button variant="outlined" data-act="reauth">重新登录并检查</mdui-button><mdui-button variant="text" data-act="diagnostics">查看并复制诊断</mdui-button><mdui-button variant="text" data-act="update">检查更新</mdui-button></div><p class="muted">检查接口只读查询学校、任务和记录。失效后请主动重新登录；这可能使官方旧会话失效。检查不会启动跑步。</p></section></section>
+ </main>
+</div>
+
+<mdui-dialog id="messageDialog" class="ui-dialog" headline="提示" close-on-esc close-on-overlay-click><div id="messageBody" class="dialog-copy"></div><mdui-button slot="action" data-act="close">知道了</mdui-button></mdui-dialog>
+<script src="/static/vendor/mdui/mdui.global.js"></script><script src="/static/shell.js"></script><script src="/static/app.js"></script>
+</body></html>

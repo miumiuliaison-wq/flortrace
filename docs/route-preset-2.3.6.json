@@ -1,0 +1,11 @@
+{
+  "preset_name": "翡翠湖操场·默认路线",
+  "school_id": "100",
+  "school_name": "合肥工业大学",
+  "user_authorised_public_distribution": true,
+  "geometry_matches_previous_backup": true,
+  "nodes": 36,
+  "lap_m": 384.3381666048655,
+  "preset_sha256": "806d48236ad7f10cd64f694fa8e1508526b55f8424ef9297ae48f888acc16e66",
+  "contains_account_or_run_history": false
+}

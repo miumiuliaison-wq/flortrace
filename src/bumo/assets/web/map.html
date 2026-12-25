@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" class="mdui-theme-light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>地图路线 · flortrace</title><link rel="icon" href="/static/brand/lily-icon.png"><link rel="stylesheet" href="/static/vendor/mdui/mdui.css"><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/vendor/geoman/leaflet-geoman.css"><link rel="stylesheet" href="/static/theme.css"><link rel="stylesheet" href="/static/map.css"></head>
+<body class="map-page awaiting-confirmation">
+<div id="shell"></div>
+<div class="app-content">
+ <header class="app-header map-header"><div class="header-mark"><img src="/static/brand/lily-icon.png" alt=""><span class="header-title">我的路线</span></div><div class="map-header-links"><span class="app-version" id="mapVersion"></span><a id="panelLink" href="/panel">返回首页</a></div></header>
+ <main class="workspace">
+  <aside class="sidebar" id="routeSheet" aria-label="路线设置">
+   <div class="sheet-header"><div class="sheet-tabs" role="tablist" aria-label="路线设置步骤"><button role="tab" id="stepTab0" class="step-tab active" data-step="0" aria-selected="true" aria-controls="stepPlace">选校区</button><button role="tab" id="stepTab1" class="step-tab" data-step="1" aria-selected="false" aria-controls="stepDraw">画路线</button><button role="tab" id="stepTab2" class="step-tab" data-step="2" aria-selected="false" aria-controls="stepPreview">预览保存</button></div><button id="toggleSheet" class="sheet-toggle" aria-label="收起路线面板" aria-expanded="true" aria-controls="sheetBody">⌄</button></div>
+   <div class="sheet-body" id="sheetBody"><div class="route-brand-intro"><h1 lang="en">Your Routes</h1><p>选一处操场，留下自己的路线。</p></div>
+    <section id="stepPlace" class="step-panel" role="tabpanel" aria-labelledby="stepTab0">
+     <div class="step-intro"><h2>找到你的操场</h2><p>可使用默认路线，或拖动地图找到实际操场。</p></div><p id="schoolLabel" class="muted">读取学校信息…</p>
+     <label class="field-label" for="campusName">选中的校区 / 操场</label><input id="campusName" placeholder="拖动地图找到操场后填写名称" maxlength="200"><label class="confirmation"><input type="checkbox" id="campusConfirmed"><span>我已确认地图位置是目标校区或操场</span></label><button class="ui-button primary step-next" data-next-step="1">开始画路线</button>
+     <div class="route-library"><h3>我的路线收藏</h3><p class="muted">画好路线后命名保存，即可在这里直接调用。切换路线不会开始跑步。</p><div id="routeLibrary" class="route-library-list" role="group" aria-label="已保存路线"></div><button id="loadLibraryRoute" class="ui-button primary">使用这条路线</button><p id="libraryState" role="status" class="muted"></p></div>
+    </section>
+    <section id="stepDraw" class="step-panel" role="tabpanel" aria-labelledby="stepTab1" hidden>
+     <p id="checkpointDetail" class="muted" role="status">点击地图上的编号圆圈查看打卡点与有效半径。</p><div class="checkpoint-controls"><label><input type="checkbox" id="showCheckpoints" checked> 显示编号点</label><label><input type="checkbox" id="showCheckpointRanges" checked> 显示范围圆</label></div><p id="checkpointNote" class="hint" role="status"></p>
+     <div class="step-intro"><h2>沿跑道，画一圈</h2><p>依次点选节点，再点击起点闭合。</p></div><div class="tools" role="group" aria-label="路线编辑工具"><button id="drawRoute" class="ui-button primary">画路线</button><button id="editRoute" class="ui-button">拖动节点</button><button id="deleteVertex" class="ui-button">删除节点</button><button id="undoRoute" class="ui-button">撤销</button><button id="clearRoute" class="ui-button">清空</button></div><p id="drawHint" class="hint">至少放置三个点，再点击金色起点闭合。</p><p id="lapReference" class="muted">按实际跑道描点，可用地图比例尺核对 400～500 米的单圈范围。</p><button class="ui-button step-next" data-next-step="2">查看跑圈预览</button>
+     <div class="route-expansion" role="group" aria-labelledby="expansionTitle"><h3 id="expansionTitle"><span aria-hidden="true">✿</span> 按米外扩</h3><label for="expandMetres">外扩距离（米，1～30）</label><input id="expandMetres" type="number" min="1" max="30" step="1" value="5" inputmode="decimal"><div class="expansion-actions"><button id="previewExpansion" class="ui-button">预览外扩</button><button id="applyExpansion" class="ui-button primary" hidden>应用</button><button id="cancelExpansion" class="ui-button" hidden>取消</button></div><output id="expansionStats" class="expansion-stats" aria-live="polite">原路线灰色虚线，外扩路线蓝色实线。预览不会修改已保存路线。</output></div>
+    </section>
+    <section id="stepPreview" class="step-panel" role="tabpanel" aria-labelledby="stepTab2" hidden>
+     <div class="step-intro"><h2>看看这条路线</h2><p>预览只在本机演示，不会创建跑步记录。</p></div><div class="inputs"><label>预览里程（公里）<input id="distanceKm" type="number" min="0.01" max="20" step="0.01" value="2"></label><label>配速（秒 / 公里）<input id="paceSeconds" type="number" min="60" max="1800" step="1" value="400"></label></div><div class="preview-actions"><button id="previewRoute" class="ui-button">计算预览</button><button id="playRoute" class="ui-button" disabled>播放 30×</button></div><output id="previewStats" class="preview-stats">闭合路线后计算圈数和预计用时。</output><p class="muted">实际运行按面板设置与任务范围取值。</p><label class="field-label" for="routeName">路线名称</label><input id="routeName" maxlength="60" placeholder="例如：操场外圈" required><button id="saveRoute" class="ui-button primary">保存并使用</button><p id="saveState" class="muted" role="status">尚未保存路线，运行前需要完成设置。</p>
+    </section>
+   </div>
+   <div class="route-line"><span>单圈</span><strong id="lapLength">—</strong><span id="nodeCount">0 个节点</span></div>
+  </aside>
+  <div class="map-area"><div id="routeMap" aria-label="校区和路线地图"></div><div id="mapNotice" class="map-notice" role="status">拖动地图找到操场，或在收藏中使用已保存路线。</div><div id="tileError" class="tile-error" hidden><span id="tileErrorText">部分影像尚未加载，可重试或切换道路地图。</span><button id="retryTiles" class="ui-button">重试底图</button></div><div class="map-caption"><span class="legend-dot"></span>路线 <span class="legend-start"></span>起点</div><div id="rangeSource" class="range-source" role="status" hidden></div><div id="zoomDetail" class="zoom-detail"></div></div>
+ </main>
+</div>
+<script src="/static/vendor/mdui/mdui.global.js"></script><script src="/static/shell.js"></script><script src="/static/vendor/leaflet/leaflet.js"></script><script src="/static/vendor/providers/leaflet-providers.js"></script><script src="/static/vendor/fallback/leaflet.tilelayer.fallback-src.js"></script><script src="/static/vendor/geoman/leaflet-geoman.js"></script><script src="/static/imagery.js"></script><script src="/static/vendor/route-buffer/buffer.js"></script><script src="/static/route-expand.js"></script><script src="/static/map.js"></script>
+</body></html>
