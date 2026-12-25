@@ -48,7 +48,8 @@ jobs:
           sudo apt-get install -y -qq \
             build-essential git zip unzip openjdk-17-jdk-headless \
             libffi-dev libssl-dev zlib1g-dev autoconf libtool automake libltdl-dev \
-            pkg-config cmake libncurses-dev python3-dev python3-venv python3-pip
+            pkg-config cmake libncurses-dev python3-dev python3-venv python3-pip \
+            patch lld adb
           echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "$GITHUB_ENV"
           echo "/usr/lib/jvm/java-17-openjdk-amd64/bin" >> "$GITHUB_PATH"
 
@@ -75,13 +76,29 @@ jobs:
           FLORTRACE_APP_SECRET: ${{ secrets.FLORTRACE_APP_SECRET }}
         run: |
           source .venv-android/bin/activate
+          set -o pipefail
           ARGS=()
           if [ -n "${FLORTRACE_APP_SECRET:-}" ] && [ "${{ github.event_name }}" != "workflow_dispatch" -o "${{ inputs.include_protocol_config }}" = "true" ]; then
             ARGS+=(--include-protocol-config)
           fi
-          bash scripts/build_android.sh "${ARGS[@]}"
+          if ! bash scripts/build_android.sh "${ARGS[@]}" 2>&1 | tee /tmp/android-build.log; then
+            {
+              echo "### Build failed (tail of log)"
+              echo '```text'
+              tail -n 120 /tmp/android-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           ls -lh android/bin/*.apk
           sha256sum android/bin/*.apk | tee android/bin/SHA256SUMS.txt
+          {
+            echo "### Android APK Built"
+            echo '```text'
+            ls -lh android/bin/*.apk
+            cat android/bin/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
