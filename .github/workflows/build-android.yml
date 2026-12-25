@@ -82,12 +82,8 @@ jobs:
             ARGS+=(--include-protocol-config)
           fi
           if ! bash scripts/build_android.sh "${ARGS[@]}" 2>&1 | tee /tmp/android-build.log; then
-            {
-              echo "### Build failed (tail of log)"
-              echo '```text'
-              tail -n 120 /tmp/android-build.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            ERR_LINES="$(tail -n 40 /tmp/android-build.log | tr '\n' '|' | sed 's/|/ ; /g')"
+            echo "::error title=Android Build Failure::${ERR_LINES}"
             exit 1
           fi
           ls -lh android/bin/*.apk
