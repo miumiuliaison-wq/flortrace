@@ -131,7 +131,7 @@ jobs:
           } > "$NOTES_FILE"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$RELEASE_APK" android/bin/SHA256SUMS.txt --clobber
-            gh release edit "$TAG" --title "flortrace ${TAG}" --notes-file "$NOTES_FILE"
+            gh release edit "$TAG" --draft=false --latest --title "flortrace ${TAG}" --notes-file "$NOTES_FILE"
           else
             gh release create "$TAG" "$RELEASE_APK" android/bin/SHA256SUMS.txt \
               --title "flortrace ${TAG}" \
