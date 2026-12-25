@@ -5,6 +5,7 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="${BUMO_WSL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/flortrace-android}"
 UPSTREAM="${P4A_SOURCE:-$APP_DIR/p4a-upstream}"
 P4A_REVISION="8aba7685beea080d0e34375e6c0e2067a2dcad0a"
+P4A_COMMIT="58d21141f17c889bf8585f5665921d72028f8831"
 
 if [[ "$(uname -s)" != Linux ]]; then
   echo "Run this script inside Linux or WSL." >&2
@@ -26,8 +27,9 @@ if [[ ! -e "$UPSTREAM" ]]; then
   git -C "$UPSTREAM" fetch --depth 1 origin "$P4A_REVISION"
   git -C "$UPSTREAM" checkout --detach FETCH_HEAD
 fi
-if [[ "$(git -C "$UPSTREAM" rev-parse HEAD)" != "$P4A_REVISION" ]]; then
-  echo "P4A_SOURCE must match the revision documented in DEVELOPMENT.md." >&2
+HEAD_REV="$(git -C "$UPSTREAM" rev-parse HEAD)"
+if [[ "$HEAD_REV" != "$P4A_REVISION" && "$HEAD_REV" != "$P4A_COMMIT" ]]; then
+  echo "P4A_SOURCE must match the revision documented in DEVELOPMENT.md (got $HEAD_REV)." >&2
   exit 1
 fi
 
