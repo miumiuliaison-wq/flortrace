@@ -31,16 +31,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
       - name: Run unit tests
         env:
           PYTHONPATH: src:tests
           FLORTRACE_APP_SECRET: flortrace-offline-fixture-only
-        run: python -m unittest discover -s tests -q
+        run: python3 -m unittest discover -s tests -q
 
       - name: Install Android build dependencies
         run: |
@@ -53,8 +48,9 @@ jobs:
           echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "$GITHUB_ENV"
           echo "/usr/lib/jvm/java-17-openjdk-amd64/bin" >> "$GITHUB_PATH"
 
-      - name: Cache Android SDK, NDK, and p4a build artifacts
-        uses: actions/cache@v4
+      - name: Restore Android SDK/NDK cache
+        id: cache-android
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.buildozer
@@ -65,7 +61,7 @@ jobs:
 
       - name: Install buildozer toolchain
         run: |
-          python -m venv .venv-android
+          python3 -m venv .venv-android
           source .venv-android/bin/activate
           python -m pip install --upgrade pip -q
           python -m pip install -r requirements-android.txt -q
@@ -76,25 +72,28 @@ jobs:
           FLORTRACE_APP_SECRET: ${{ secrets.FLORTRACE_APP_SECRET }}
         run: |
           source .venv-android/bin/activate
+          unset ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK_LATEST_HOME LD_LIBRARY_PATH
           set -o pipefail
           ARGS=()
           if [ -n "${FLORTRACE_APP_SECRET:-}" ] && [ "${{ github.event_name }}" != "workflow_dispatch" -o "${{ inputs.include_protocol_config }}" = "true" ]; then
             ARGS+=(--include-protocol-config)
           fi
           if ! bash scripts/build_android.sh "${ARGS[@]}" 2>&1 | tee /tmp/android-build.log; then
-            ERR_LINES="$(tail -n 40 /tmp/android-build.log | tr '\n' '|' | sed 's/|/ ; /g')"
+            ERR_LINES="$(grep -Ev '^# ' /tmp/android-build.log | tail -n 35 | tr '\n' '|' | sed 's/|/ ; /g')"
             echo "::error title=Android Build Failure::${ERR_LINES}"
             exit 1
           fi
           ls -lh android/bin/*.apk
           sha256sum android/bin/*.apk | tee android/bin/SHA256SUMS.txt
-          {
-            echo "### Android APK Built"
-            echo '```text'
-            ls -lh android/bin/*.apk
-            cat android/bin/SHA256SUMS.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save Android SDK/NDK cache
+        if: always() && steps.cache-android.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.buildozer
+            ~/.cache/flortrace-android
+          key: android-ndk28c-api33-${{ hashFiles('android/buildozer.spec', 'requirements-android.txt', 'scripts/prepare_android_shell.py') }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
