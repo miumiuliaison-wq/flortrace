@@ -32,7 +32,13 @@ jobs:
         env:
           PYTHONPATH: src:tests
           FLORTRACE_APP_SECRET: flortrace-offline-fixture-only
-        run: python3 -m unittest discover -s tests -q
+        run: |
+          set -o pipefail
+          if ! python3 -m unittest discover -s tests -q 2>&1 | tee /tmp/unit-tests.log; then
+            ERR_LINES="$(tail -n 35 /tmp/unit-tests.log | tr '\n' '|' | sed 's/|/ ; /g')"
+            echo "::error title=Unit Test Failure::${ERR_LINES}"
+            exit 1
+          fi
 
       - name: Install Android build dependencies
         timeout-minutes: 5

@@ -225,7 +225,8 @@ class BackgroundRuntimeAndApi240Test(unittest.TestCase):
             engine.save_cfg(cfg)
             rt = server.Runtime(directory, engine=engine)
             try:
-                rt.start_auto(interval_s=60)
+                with mock.patch.object(rt, "_ensure_worker_started"):
+                    rt.start_auto(interval_s=60)
                 # Force today's random plan to 00:00:01 so it triggers immediately
                 state = engine.state()
                 state["schedule_plan"] = {
@@ -259,7 +260,8 @@ class BackgroundRuntimeAndApi240Test(unittest.TestCase):
             engine.save_cfg(cfg)
             rt = server.Runtime(directory, engine=engine)
             try:
-                rt.start_auto(interval_s=60)
+                with mock.patch.object(rt, "_ensure_worker_started"):
+                    rt.start_auto(interval_s=60)
                 state = engine.state()
                 state["schedule_plan"] = {
                     "date": dt.date.today().isoformat(),
