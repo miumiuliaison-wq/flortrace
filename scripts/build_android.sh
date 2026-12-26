@@ -55,6 +55,7 @@ PY
 cp "$PROJECT_ROOT/android/buildozer.spec" "$APP_DIR/buildozer.spec"
 python3 "$PROJECT_ROOT/scripts/prepare_android_shell.py" --upstream "$UPSTREAM" --work "$APP_DIR"
 cd "$APP_DIR"
+rm -f "$APP_DIR"/bin/*.apk "$PROJECT_ROOT/android/bin"/*.apk
 buildozer -v android debug
 mkdir -p "$PROJECT_ROOT/android/bin"
 cp "$APP_DIR"/bin/*.apk "$PROJECT_ROOT/android/bin/"
@@ -74,9 +75,9 @@ from pathlib import Path
 bin_dir = Path(sys.argv[1])
 require_protocol = sys.argv[2] == "1"
 apks = sorted(bin_dir.glob("*.apk"))
-if not apks:
-    raise SystemExit("No APK produced in " + str(bin_dir))
-apk = apks[-1]
+if len(apks) != 1:
+    raise SystemExit(f"Expected exactly 1 APK in {bin_dir}, found {[p.name for p in apks]}")
+apk = apks[0]
 with zipfile.ZipFile(apk) as zf:
     names = set(zf.namelist())
     if "assets/private.tar" not in names:

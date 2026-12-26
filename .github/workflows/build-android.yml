@@ -121,7 +121,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          APK_PATH="$(ls android/bin/*.apk | head -n 1)"
+          APK_PATH="$(ls -t android/bin/*.apk | head -n 1)"
+          if [[ "$APK_PATH" != *"${TAG#v}"* ]]; then
+            echo "::error title=Release Version Mismatch::Expected APK matching ${TAG#v}, got ${APK_PATH}"
+            exit 1
+          fi
           RELEASE_APK="android/bin/flortrace-${TAG#v}-arm64-armeabi-v7a.apk"
           cp "$APK_PATH" "$RELEASE_APK"
           sha256sum "$RELEASE_APK" > android/bin/SHA256SUMS.txt
