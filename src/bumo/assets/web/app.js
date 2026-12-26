@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),ui=window.BumoUI;
 let formFields=[],formLoaded=false,loadingConfig=null,configDirty=false,currentView='home',statusBusy=false,logBusy=false;
+let allLogLines=[],logFilter='all';
 const pending=new Set();
 let historySignature,lastStatus=null;
 let authOperationBusy=false;
@@ -49,8 +50,21 @@ function formatDays(days){
 function formatEta(seconds){
  const s=Math.max(0,Number(seconds)||0);
  if(!s)return '即将完成';
- const min=Math.ceil(s/60);
- return '约剩 '+min+' 分钟';
+ return '约剩 '+Math.ceil(s/60)+' 分钟';
+}
+
+function formatPace(sec){
+ const n=Number(sec);
+ if(!Number.isFinite(n)||n<=0)return '—';
+ const m=Math.floor(n/60),s=Math.round(n%60);
+ return `${m}'${String(s).padStart(2,'0')}"`;
+}
+
+function updatePaceHint(){
+ const el=$('pacePreviewNote');
+ if(!el)return;
+ const a=$('f_pace_min')?.value,b=$('f_pace_max')?.value;
+ el.textContent=`当前配速区间：${formatPace(a)} ～ ${formatPace(b)} / 公里（数字越小跑得越快）`;
 }
 
 function renderAndroidChecklist(){
@@ -71,7 +85,7 @@ function renderAndroidChecklist(){
   note.className='muted';
   note.style.margin='0';
   note.style.fontSize='0.75rem';
-  note.textContent='当前在普通浏览器中访问。打包安装 Android APK 后，此处会自动检测前台常驻服务、通知权限与忽略电池优化状态。';
+  note.textContent='当前在普通浏览器中访问。安装 Android APK 后，此处会自动检测前台常驻服务、通知权限与忽略电池优化状态。';
   list.append(note);
   return;
  }
@@ -121,10 +135,9 @@ async function loadStatus(){
   const shouldKeepService=!!s.running||!!s.checking||!!s.auto||keepAlive;
   androidBridge.sync(shouldKeepService);
 
-  // Top status strip
   $('todayText').textContent=s.today?'已完成':'尚未打卡';
   $('todayDot').classList.toggle('complete',!!s.today);
-  $('routeText').textContent=s.route_ready?'已就绪':'待设置';
+  $('routeText').textContent=s.route_ready?'路线已就绪':'设置路线';
 
   const kaDot=$('keepAliveDot');
   kaDot.classList.remove('online','complete','warn');
@@ -134,7 +147,6 @@ async function loadStatus(){
   else if(keepAlive){$('keepAliveBadge').textContent='后台在线';kaDot.classList.add('complete');}
   else{$('keepAliveBadge').textContent='仅前台';}
 
-  // Auth status pills
   const authNames={not_logged_in:'尚未登录',checking:'检查中',ready:'认证就绪',expired:'登录已失效',error:'检查异常'};
   const authFull={not_logged_in:'尚未登录',checking:'正在验证认证',ready:'认证已通过',expired:'登录已失效，请重新登录并检查',error:'检查未完成，请查看日志或脱敏诊断'};
   const phases={'app/lisshtcool':'学校目录','school_catalog':'学校目录','login':'登录','login/appLoginHGD':'登录','login/appLoginCHZU':'登录','login/appLogin':'登录','run/getHomeRunInfo':'任务查询','run/myInfoCrsRunInfo':'今日数据','run/crsReocordInfoList':'记录查询'};
@@ -143,7 +155,6 @@ async function loadStatus(){
   pill.textContent=s.checking?'检查中…':(authNames[s.auth_state]||'尚未登录');
   pill.className='status-pill '+(s.auth_state==='ready'?'ready':(s.auth_state==='expired'||s.auth_state==='error')?'error':'muted-pill');
 
-  // Run progress box
   const progressBox=$('runProgressBox');
   progressBox.hidden=!s.running;
   if(s.running){
@@ -157,14 +168,12 @@ async function loadStatus(){
    $('runMetaText').textContent=prog.total?('点位 '+prog.sent+'/'+prog.total+' · '+formatEta(prog.eta_s)):'正在连接接口…';
   }
 
-  // Alert banner
   const alertText=s.auth_state==='expired'?'登录已失效，自动定时与手动跑步均已暂停，请重新登录并检查。':(sched.paused_error||s.background_alert||'');
   $('homeAlertBox').hidden=!alertText;
   $('homeAlertText').textContent=alertText;
   $('reauthHome').hidden=s.auth_state!=='expired';
   $('resumeAutoBtn').hidden=!(alertText&&s.auth_state!=='expired'&&s.auto);
 
-  // Control buttons & state text
   $('runOnce').disabled=!s.route_ready||!!s.running||!!s.checking||s.auth_state==='expired'||pending.has('once');
   $('runOnce').textContent=s.running?'运行中…':'跑一次';
   $('toBackgroundBtn').hidden=!(androidBridge.isAndroid()&&shouldKeepService);
@@ -175,15 +184,14 @@ async function loadStatus(){
   }else if(s.checking){
    $('stateText').textContent='正在只读检查，完成后可运行';
   }else if(!s.route_ready){
-   $('stateText').textContent='请先到路线页确认校区并保存路线';
+   $('stateText').textContent='请先到路线页搜索操场并保存闭合路线';
   }else if(s.auto&&sched.planned_time){
    $('stateText').textContent='定时待机中 · 今日 '+sched.planned_time+' 自动开跑，也可随时手动跑一次';
   }else{
    $('stateText').textContent='准备就绪，可立即跑一次或开启下方自动定时';
   }
-  $('homeHint').textContent=s.route_ready?'本机完成表示接口已接受；官方路线审核请在云运动查看。':'先到路线页找到操场，画一圈并确认保存。';
+  $('homeHint').textContent=s.route_ready?'本机完成表示接口已接受；官方路线审核请在云运动查看。':'先到路线页搜索定位操场，画一圈并保存。';
 
-  // Auto-schedule quick card
   const autoSw=$('autoSwitch');
   if(!pending.has('toggle'))autoSw.checked=!!s.auto;
   autoSw.disabled=!!s.checking||s.auth_state==='expired'||pending.has('toggle');
@@ -201,10 +209,11 @@ async function loadStatus(){
   kaSw.disabled=pending.has('keepalive');
   $('keepAliveSummary').textContent=keepAlive?'已开启 · 切后台或按返回键将常驻通知栏保持在线':'已关闭 · 仅在当前页面前台运行，切后台可能被系统暂停';
 
-  // Weekly progress
   const done=Number(s.done)||0,target=Math.max(1,Math.min(7,Number(s.per_week)||7));
-  $('weekDone').textContent=done;$('weekLabel').textContent=s.week||'';
-  $('prog').textContent='本周已完成 '+done+' / '+target+' 天（手动运行不受每周上限限制）';
+  $('weekDone').textContent=done;
+  $('weekTargetText').textContent=target;
+  $('weekLabel').textContent='本周 '+(s.week||'');
+  $('prog').textContent=done>=target?'本周目标已达成，手动运行不受限制':`本周还差 ${target-done} 天达标 · 手动运行不限次数`;
   const progress=$('petalProgress');progress.setAttribute('aria-valuemax',target);progress.setAttribute('aria-valuenow',Math.min(done,target));
   progress.replaceChildren(...Array.from({length:target},(_,i)=>{const span=document.createElement('span');span.className='progress-petal'+(i<done?' filled':'');return span;}));
 
@@ -215,17 +224,59 @@ async function loadStatus(){
  }finally{statusBusy=false;}
 }
 
+function classifyLogLine(line){
+ if(/失败|错误|异常|401|失效|中断/.test(line))return 'error';
+ if(/完成|成功|通过/.test(line))return 'ok';
+ if(/定时|调度|随机|计划|保活/.test(line))return 'sched';
+ if(/开跑|上传点位|轨迹|校区|打卡/.test(line))return 'run';
+ return 'info';
+}
+
+function renderFilteredLogs(){
+ const box=$('log');
+ const filtered=allLogLines.filter(line=>{
+  if(logFilter==='all')return true;
+  const kind=classifyLogLine(line);
+  if(logFilter==='error')return kind==='error';
+  if(logFilter==='sched')return kind==='sched';
+  if(logFilter==='run')return kind==='run'||kind==='ok';
+  return true;
+ });
+ $('logCount').textContent=`${filtered.length} / ${allLogLines.length} 条日志`;
+ box.classList.toggle('empty-log',!filtered.length);
+ box.replaceChildren();
+ if(!filtered.length){
+  box.textContent=allLogLines.length?'当前筛选下暂无日志。':'暂无运行日志。';
+  return;
+ }
+ const frag=document.createDocumentFragment();
+ for(const line of filtered){
+  const span=document.createElement('span');
+  const kind=classifyLogLine(line);
+  span.className='log-line'+(kind==='error'?' is-error':kind==='ok'?' is-ok':kind==='sched'?' is-sched':'');
+  span.textContent=line;
+  frag.append(span);
+ }
+ box.append(frag);
+ box.scrollTop=box.scrollHeight;
+}
+
 async function loadLog(){
  if(logBusy)return;logBusy=true;
- try{const data=await ui.request('/api/log');$('log').textContent=(data.lines||[]).join('\n')||'暂无运行日志。';$('logCount').textContent=(data.lines||[]).length+' 条日志';$('log').classList.toggle('empty-log',!(data.lines||[]).length);}
- catch(error){$('logCount').textContent='读取失败，可点击刷新重试';}finally{logBusy=false;}
+ try{
+  const data=await ui.request('/api/log');
+  allLogLines=data.lines||[];
+  renderFilteredLogs();
+ }catch(error){
+  $('logCount').textContent='读取失败，可点击刷新重试';
+ }finally{logBusy=false;}
 }
 
 const groups=[
- ['账号与学校',['user','password','school_name','school_id']],
- ['运动参数',['min_km','max_km','pace_min','pace_max']],
- ['地图服务',['map_tile_url','map_road_tile_url','map_search_url']],
- ['高级配置',[]]
+ ['账号与学校','user-round',['user','password','school_name','school_id'],false],
+ ['运动参数','gauge',['min_km','max_km','pace_min','pace_max'],false],
+ ['地图服务','map',['map_tile_url','map_road_tile_url','map_search_url'],true],
+ ['高级配置','settings-2',[],true]
 ];
 
 function markConfigDirty(){
@@ -262,7 +313,6 @@ async function loadConfig(){
   formFields=result.fields||[];
   const cfg=result.cfg||{},values=result.form||{},assigned=new Set();
 
-  // Populate structured schedule & keep-alive controls
   $('s_auto_enabled').checked=!!cfg.auto_enabled;
   $('s_keep_alive').checked=cfg.keep_alive!==false;
   const win=Array.isArray(cfg.time_window)&&cfg.time_window.length===2?cfg.time_window:['06:30','22:00'];
@@ -273,23 +323,45 @@ async function loadConfig(){
   renderAndroidChecklist();
 
   $('configBody').replaceChildren();
-  groups.forEach(([title,keys],index)=>{
-   const collapsible=index>=2;
+  groups.forEach(([title,iconName,keys,collapsible],index)=>{
    const group=document.createElement(collapsible?'details':'section');group.className='settings-group';
-   const heading=document.createElement(collapsible?'summary':'h2');heading.textContent=title;group.append(heading);
+   const heading=document.createElement(collapsible?'summary':'h2');
+   heading.innerHTML=`<i data-lucide="${iconName}" class="lucide"></i><span>${title}</span>`;
+   group.append(heading);
    const grid=document.createElement('div');grid.className='settings-fields';
    formFields.forEach(([key,label])=>{
     if(index<groups.length-1?!keys.includes(key):assigned.has(key))return;
     assigned.add(key);const wrap=document.createElement('div');wrap.className='setting-field';
     const text=document.createElement('label');text.htmlFor='f_'+key;text.textContent=label;
+    const inputWrap=document.createElement('div');inputWrap.className='input-wrap';
     const input=document.createElement('input');input.id='f_'+key;input.name=key;input.value=values[key]==null?'':values[key];
     input.type=key==='password'?'password':'text';input.autocomplete=key==='password'?'current-password':key==='user'?'username':'off';
     if(['min_km','max_km','pace_min','pace_max','per_week','lat','lng'].includes(key))input.inputMode='decimal';
-    input.addEventListener('input',markConfigDirty);
-    wrap.append(text,input);grid.append(wrap);
+    input.addEventListener('input',()=>{markConfigDirty();if(key==='pace_min'||key==='pace_max')updatePaceHint();});
+    inputWrap.append(input);
+    if(key==='password'){
+     input.style.paddingRight='44px';
+     const eye=document.createElement('button');eye.type='button';eye.className='pw-toggle';eye.setAttribute('aria-label','显示或隐藏密码');
+     eye.innerHTML='<i data-lucide="eye" class="lucide"></i>';
+     eye.onclick=()=>{
+      const show=input.type==='password';
+      input.type=show?'text':'password';
+      eye.innerHTML=`<i data-lucide="${show?'eye-off':'eye'}" class="lucide"></i>`;
+      ui.renderIcons(eye);
+     };
+     inputWrap.append(eye);
+    }
+    wrap.append(text,inputWrap);grid.append(wrap);
    });
-   group.append(grid);$('configBody').append(group);
+   group.append(grid);
+   if(title==='运动参数'){
+    const note=document.createElement('p');note.id='pacePreviewNote';note.className='pace-preview-note';
+    group.append(note);
+   }
+   $('configBody').append(group);
   });
+  updatePaceHint();
+  ui.renderIcons($('configBody'));
   formLoaded=true;
  })();
  try{await loadingConfig;}finally{loadingConfig=null;}
@@ -335,10 +407,10 @@ async function showView(){
  if(next==='settings'){
   try{await loadConfig();}catch(error){$('configState').textContent='设置读取失败，请刷新重试';ui.toast(error.message);}
  }
+ ui.renderIcons();
  window.scrollTo(0,0);
 }
 
-// A local month view; opening it never signs in to the sports service.
 let calendarDate=new Date(new Date().getFullYear(),new Date().getMonth(),1),calendarRecords=[],calendarSequence=0;
 function dayKey(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
 function showDay(key){
@@ -368,7 +440,6 @@ $('calendarPrev').onclick=()=>{calendarDate.setMonth(calendarDate.getMonth()-1);
 $('calendarNext').onclick=()=>{calendarDate.setMonth(calendarDate.getMonth()+1);loadCalendar();};
 $('calendarToday').onclick=()=>{calendarDate=new Date(new Date().getFullYear(),new Date().getMonth(),1);loadCalendar();};
 
-// Bind home switches
 $('autoSwitch').addEventListener('change',event=>{
  const on=!!event.target.checked;
  action('toggle',event.target,async()=>{
@@ -387,7 +458,14 @@ $('keepAliveSwitch').addEventListener('change',event=>{
  });
 });
 
-// Bind structured settings controls
+document.querySelectorAll('#logFilters .filter-chip').forEach(btn=>{
+ btn.addEventListener('click',()=>{
+  logFilter=btn.dataset.logFilter||'all';
+  document.querySelectorAll('#logFilters .filter-chip').forEach(b=>b.classList.toggle('active',b===btn));
+  renderFilteredLogs();
+ });
+});
+
 ['s_auto_enabled','s_keep_alive','s_window_start','s_window_end'].forEach(id=>{
  $(id).addEventListener('change',markConfigDirty);
 });
@@ -429,6 +507,11 @@ document.addEventListener('click',event=>{
  if(act==='req-notif'){androidBridge.requestNotifications();return;}
  if(act==='req-battery'){androidBridge.requestBattery();return;}
  if(act==='refresh-env'){renderAndroidChecklist();ui.toast('已刷新保活状态');return;}
+ if(act==='copy-log'){
+  const text=allLogLines.join('\n')||'暂无日志';
+  (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>ui.toast('日志已复制')).catch(()=>ui.toast('当前环境不支持自动复制，请长按选取'));
+  return;
+ }
  action(act,target,async()=>{
   if(act==='once'){await ui.request('/api/once',{});ui.toast('已提交，可切后台保持在线');}
   if(act==='reroll'){
@@ -463,8 +546,9 @@ window.addEventListener('beforeunload',event=>{if(configDirty){event.preventDefa
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadStatus();renderAndroidChecklist();}});
 (async()=>{
  await Promise.all([customElements.whenDefined('mdui-switch'),customElements.whenDefined('mdui-dialog'),customElements.whenDefined('mdui-navigation-bar')]);
+ ui.renderIcons();
  await showView();await loadStatus();
- try{const context=await ui.request('/api/map/context');$('homeSchool').textContent=context.school_name||'你的日常路线';}catch(error){/* route status remains available */}
+ try{const context=await ui.request('/api/map/context');$('homeSchool').textContent=context.school_name||'你的日常路线';}catch(error){}
  try{await ui.ensureDisclaimer();}catch(error){return;}
  await loadCalendar();
 })();

@@ -501,6 +501,20 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, OSError) as exc:
                 return self.send_payload(400, {"ok":False, "error":str(exc)})
 
+        if path == "/api/map/library/rename":
+            try:
+                if not isinstance(body, dict): raise ValueError("请提供路线 ID 与新名称")
+                return self.send_payload(200, {"ok":True, "item":rt.maps.rename(body.get("id"), body.get("name", ""))})
+            except (ValueError, TypeError, OSError) as exc:
+                return self.send_payload(400, {"ok":False, "error":str(exc)})
+
+        if path == "/api/map/library/delete":
+            try:
+                if not isinstance(body, dict): raise ValueError("请选择要删除的收藏路线")
+                return self.send_payload(200, {"ok":True, **rt.maps.remove(body.get("id"))})
+            except (ValueError, TypeError, OSError) as exc:
+                return self.send_payload(400, {"ok":False, "error":str(exc)})
+
         if path == "/api/map/library":
             try:
                 if not isinstance(body, dict): raise ValueError("请提供路线对象")

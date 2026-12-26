@@ -3,6 +3,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import threading
 import time
 import urllib.error
@@ -18,6 +19,34 @@ from .coordinates import gcj02_to_wgs84
 
 _SEARCH_LOCK = threading.Lock()
 _LAST_SEARCH = 0.0
+DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+ARCGIS_GEOCODE_URL = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates"
+_COORD_RE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]+\s*(-?\d+(?:\.\d+)?)\s*$")
+
+
+def _parse_coord_query(query):
+    match = _COORD_RE.match(query)
+    if not match:
+        return None
+    a, b = float(match.group(1)), float(match.group(2))
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return None
+    # Support both "lat, lng" and China-common "lng, lat" ordering.
+    if 70 <= a <= 140 and 0 <= b <= 60:
+        lat, lng = b, a
+    elif -85 <= a <= 85 and -180 <= b <= 180:
+        lat, lng = a, b
+    elif -85 <= b <= 85 and -180 <= a <= 180:
+        lat, lng = b, a
+    else:
+        return None
+    return {
+        "name": "坐标 %.5f, %.5f" % (lat, lng),
+        "lng": lng,
+        "lat": lat,
+        "bbox": [lat - 0.0025, lat + 0.0025, lng - 0.0025, lng + 0.0025],
+        "source": "coordinate",
+    }
 
 
 class MapService:
@@ -135,6 +164,34 @@ class MapService:
             route = validate_route(item.get('route'), self.engine.cfg())
             return self.save(route, item.get('name', ''))
 
+    def rename(self, item_id, name):
+        if not isinstance(item_id, str):
+            raise ValueError('请选择要重命名的路线')
+        title = str(name or '').strip()
+        if not 1 <= len(title) <= 60:
+            raise ValueError('路线名称须为 1～60 个字符')
+        with self.library_lock:
+            items = self._read_library()
+            target = next((item for item in items if item.get('id') == item_id), None)
+            if target is None:
+                raise ValueError('收藏路线不存在，请刷新后重试')
+            if any(item is not target and item.get('name') == title for item in items):
+                raise ValueError('该名称已用于另一条路线，请换一个名称')
+            target['name'] = title
+            atomic_json(self.library_path, items)
+            return {'id': item_id, 'name': title}
+
+    def remove(self, item_id):
+        if not isinstance(item_id, str):
+            raise ValueError('请选择要删除的收藏路线')
+        with self.library_lock:
+            items = self._read_library()
+            remaining = [item for item in items if item.get('id') != item_id]
+            if len(remaining) == len(items):
+                raise ValueError('收藏路线不存在或已删除')
+            atomic_json(self.library_path, remaining)
+            return {'deleted': item_id, 'remaining': len(remaining)}
+
     def save(self, feature, name=""):
 
         if feature is None:
@@ -162,16 +219,89 @@ class MapService:
                 "full_laps": int(km*1000/lap), "remainder_m": km*1000 % lap,
                 "duration_s": summary["times"]/1000, "point_count": len(points)}
 
+    def _search_arcgis(self, query):
+        params = urllib.parse.urlencode({
+            "SingleLine": query,
+            "f": "json",
+            "maxLocations": 6,
+            "outFields": "Match_addr,PlaceName",
+        })
+        url = ARCGIS_GEOCODE_URL + "?" + params
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "bumo-map/%s" % __version__,
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=10, context=_ssl_context()) as response:
+            raw = json.loads(response.read(1024 * 1024))
+        candidates = raw.get("candidates") if isinstance(raw, dict) else None
+        if not isinstance(candidates, list):
+            raise ValueError("invalid arcgis result")
+        results = []
+        seen = set()
+        for item in candidates[:6]:
+            loc = item.get("location") or {}
+            lng, lat = float(loc.get("x", "nan")), float(loc.get("y", "nan"))
+            if not (math.isfinite(lng) and math.isfinite(lat) and -180 <= lng <= 180 and -85 <= lat <= 85):
+                continue
+            ext = item.get("extent") or {}
+            try:
+                bbox = [float(ext["ymin"]), float(ext["ymax"]), float(ext["xmin"]), float(ext["xmax"])]
+                if not all(math.isfinite(n) for n in bbox):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                bbox = [lat - 0.0025, lat + 0.0025, lng - 0.0025, lng + 0.0025]
+            name = str(item.get("address") or (item.get("attributes") or {}).get("PlaceName") or query).strip()[:300]
+            dedup = (name, round(lat, 4), round(lng, 4))
+            if dedup in seen:
+                continue
+            seen.add(dedup)
+            results.append({"name": name, "lng": lng, "lat": lat, "bbox": bbox, "source": "arcgis"})
+        return results
+
+    def _search_nominatim(self, endpoint, query):
+        parsed = urllib.parse.urlparse(endpoint)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("地图搜索服务地址无效")
+        parameters = urllib.parse.urlencode({"q": query, "format": "jsonv2", "limit": 6,
+                                             "accept-language": "zh-CN"})
+        url = endpoint + ("&" if "?" in endpoint else "?") + parameters
+        request = urllib.request.Request(url, headers={"User-Agent": "bumo-map/%s (single-instance internal prototype)" % __version__,
+                                                      "Accept": "application/json"})
+        with urllib.request.urlopen(request, timeout=6,
+                context=_ssl_context() if parsed.scheme == "https" else None) as response:
+            raw = json.loads(response.read(1024*1024))
+        if not isinstance(raw, list):
+            raise ValueError("invalid search result")
+        results = []
+        for item in raw[:6]:
+            lng, lat = float(item["lon"]), float(item["lat"])
+            if not (math.isfinite(lng) and math.isfinite(lat) and -180 <= lng <= 180 and -85 <= lat <= 85):
+                continue
+            bbox = [float(n) for n in item.get("boundingbox", [])]
+            if len(bbox) != 4 or not all(math.isfinite(n) for n in bbox):
+                bbox = [lat-.002, lat+.002, lng-.002, lng+.002]
+            results.append({"name": str(item.get("display_name") or query)[:300],
+                            "lng": lng, "lat": lat, "bbox": bbox, "source": "nominatim"})
+        return results
+
     def search(self, query):
         global _LAST_SEARCH
         query = str(query).strip()
         if not 2 <= len(query) <= 120:
-            raise ValueError("请输入 2～120 个字符的学校、校区或操场名称")
-        endpoint = str(self.engine.cfg().get("map_search_url") or "")
+            raise ValueError("请输入 2～120 个字符的学校、校区、操场名或经纬度坐标")
+        coord_hit = _parse_coord_query(query)
+        if coord_hit is not None:
+            return {"results": [coord_hit], "cached": False, "source": "coordinate"}
+
+        endpoint = str(self.engine.cfg().get("map_search_url") or DEFAULT_NOMINATIM_URL).strip()
         parsed = urllib.parse.urlparse(endpoint)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError("地图搜索服务地址无效")
-        key = endpoint + "|" + query
+        use_arcgis_primary = endpoint.rstrip("/") == DEFAULT_NOMINATIM_URL.rstrip("/")
+        key = ("arcgis+" if use_arcgis_primary else "") + endpoint + "|" + query
         with _SEARCH_LOCK:
             try:
                 with open(self.cache_path, encoding="utf-8") as handle:
@@ -181,37 +311,34 @@ class MapService:
             except (OSError, ValueError):
                 cache = {}
             entry = cache.get(key) or {}
-            if entry.get("time", 0) > time.time()-7*86400:
+            if entry.get("time", 0) > time.time()-7*86400 and entry.get("results"):
                 return {"results": entry["results"], "cached": True}
-            remaining = 1.1-(time.monotonic()-_LAST_SEARCH)
+            remaining = 1.0-(time.monotonic()-_LAST_SEARCH)
             if remaining > 0:
                 time.sleep(remaining)
             _LAST_SEARCH = time.monotonic()
-            parameters = urllib.parse.urlencode({"q": query, "format": "jsonv2", "limit": 5,
-                                                 "accept-language": "zh-CN"})
-            url = endpoint + ("&" if "?" in endpoint else "?") + parameters
-            request = urllib.request.Request(url, headers={"User-Agent": "bumo-map/%s (single-instance internal prototype)" % __version__,
-                                                          "Accept": "application/json"})
-            try:
-                with urllib.request.urlopen(request, timeout=12,
-                        context=_ssl_context() if parsed.scheme == "https" else None) as response:
-                    raw = json.loads(response.read(1024*1024))
-                if not isinstance(raw, list):
-                    raise ValueError("invalid search result")
-                results = []
-                for item in raw[:5]:
-                    lng, lat = float(item["lon"]), float(item["lat"])
-                    if not (math.isfinite(lng) and math.isfinite(lat) and -180 <= lng <= 180 and -85 <= lat <= 85):
-                        continue
-                    bbox = [float(n) for n in item.get("boundingbox", [])]
-                    if len(bbox) != 4 or not all(math.isfinite(n) for n in bbox):
-                        bbox = [lat-.002, lat+.002, lng-.002, lng+.002]
-                    results.append({"name": str(item.get("display_name") or query)[:300],
-                                    "lng": lng, "lat": lat, "bbox": bbox})
-            except (OSError, ValueError, KeyError, TypeError):
-                raise ValueError("地点搜索暂不可用，请稍后重试；已有路线仍可预览，也可手动拖动地图选点") from None
-            cache[key] = {"time": time.time(), "results": results}
-            # Bound retained searches; never include account details.
-            cache = dict(sorted(cache.items(), key=lambda entry: entry[1].get("time", 0))[-100:])
-            atomic_json(self.cache_path, cache)
+
+            results = []
+            last_error = None
+            providers = (
+                [("nominatim", lambda: self._search_nominatim(endpoint, query)),
+                 ("arcgis", lambda: self._search_arcgis(query))]
+                if use_arcgis_primary else
+                [("nominatim", lambda: self._search_nominatim(endpoint, query))]
+            )
+            for _name, runner in providers:
+                try:
+                    found = runner()
+                    if found:
+                        results = found
+                        break
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    last_error = exc
+            if not results and last_error is not None:
+                raise ValueError("地点搜索暂不可用，请稍后重试，或直接输入经纬度（如 31.774, 117.201）定位") from None
+            if results:
+                cache[key] = {"time": time.time(), "results": results}
+                # Bound retained searches; never include account details.
+                cache = dict(sorted(cache.items(), key=lambda entry: entry[1].get("time", 0))[-100:])
+                atomic_json(self.cache_path, cache)
             return {"results": results, "cached": False}

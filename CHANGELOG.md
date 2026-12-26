@@ -1,3 +1,9 @@
+## 2.5.0 — 2026-12-26
+
+- 离线引入 `lucide@1.96.0`（ISC）与 `leaflet.locatecontrol@0.91.0`（MIT），基于 MDUI 2.1.5 全面重构移动端视觉系统与交互界面：全新首页蓝卡仪表盘、实时进度条、日志分类筛选与复制、密码显隐与配速换算、磨砂胶囊导航栏。
+- 新增地图顶部悬浮搜索栏与 GPS 一键定位：支持中文高校/操场精准搜索（ArcGIS World Geocoder WGS84 主通道 + Nominatim 回退 + 经纬度坐标直达），Android WebView 补充定位权限回调。
+- 优化路线绘制与保存体验：绘制/编辑时新增地图底部悬浮 HUD（实时点数与里程、撤销、一键闭合、完成）、预览虚线闭合线、反转跑圈方向、自动推荐路线名、内联确认保存与收藏路线重命名/删除管理。
+
 ## 2.4.0 — 2026-12-25
 
 - 新增 Android 同进程原生前台保活服务（`FlortraceKeepAliveService` + `FlortraceWakeReceiver`），支持常驻通知栏状态/进度同步、跑步期自动持有 WakeLock/WifiLock、待机期 Doze 唤醒、返回键转入后台及 WebView 原生权限体检桥接。

@@ -175,7 +175,7 @@ class BackgroundRuntimeAndApi240Test(unittest.TestCase):
 
     def test_schedule_api_keepalive_and_auth_guard(self):
         status = self.get("/api/status")
-        self.assertEqual(status["version"], "2.4.0")
+        self.assertEqual(status["version"], "2.5.0")
         self.assertTrue(status["keep_alive"])
         self.assertFalse(status["auto"])
         self.assertIn("progress", status)
@@ -294,9 +294,11 @@ class AndroidShellPatch240Test(unittest.TestCase):
             "WAKE_LOCK",
             "POST_NOTIFICATIONS",
             "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+            "ACCESS_COARSE_LOCATION",
+            "ACCESS_FINE_LOCATION",
         ):
             self.assertIn(perm, spec)
-        self.assertIn("version = 2.4.0", spec)
+        self.assertIn("version = 2.5.0", spec)
 
         service_java = prepare_android_shell.KEEPALIVE_SERVICE_JAVA
         self.assertIn("startForeground(", service_java)
@@ -320,6 +322,62 @@ class AndroidShellPatch240Test(unittest.TestCase):
 
         patched_build = prepare_android_shell.patch_build_py("        shprint(host_python, '-m', 'venv', 'venv')\n")
         self.assertIn("'--clear', 'venv'", patched_build)
+
+
+class MapSearchAndLibrary250Test(unittest.TestCase):
+    def test_coordinate_search_both_orders_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rt = server.Runtime(directory)
+            try:
+                res1 = rt.maps.search("31.774, 117.201")
+                self.assertEqual(res1["source"], "coordinate")
+                self.assertAlmostEqual(res1["results"][0]["lat"], 31.774, places=4)
+                self.assertAlmostEqual(res1["results"][0]["lng"], 117.201, places=4)
+
+                # China lng,lat order auto-normalized
+                res2 = rt.maps.search("117.201, 31.774")
+                self.assertAlmostEqual(res2["results"][0]["lat"], 31.774, places=4)
+                self.assertAlmostEqual(res2["results"][0]["lng"], 117.201, places=4)
+            finally:
+                rt.close()
+
+    def test_nominatim_primary_and_arcgis_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rt = server.Runtime(directory)
+            try:
+                fake_nom = [{"name": "某大学操场", "lng": 118.0, "lat": 32.0,
+                             "bbox": [31.99, 32.01, 117.99, 118.01], "source": "nominatim"}]
+                with mock.patch.object(rt.maps, "_search_nominatim", return_value=fake_nom) as nom, \
+                     mock.patch.object(rt.maps, "_search_arcgis", side_effect=AssertionError("should not fallback")):
+                    out = rt.maps.search("某大学操场")
+                    self.assertEqual(out["results"][0]["source"], "nominatim")
+                    nom.assert_called_once()
+
+                # Fallback to ArcGIS when Nominatim fails or times out (common in CN)
+                fake_arcgis = [{"name": "合肥工业大学翡翠湖校区", "lng": 117.1978, "lat": 31.7720,
+                                "bbox": [31.77, 31.78, 117.19, 117.20], "source": "arcgis"}]
+                with mock.patch.object(rt.maps, "_search_nominatim", side_effect=OSError("timeout")), \
+                     mock.patch.object(rt.maps, "_search_arcgis", return_value=fake_arcgis) as ag:
+                    out2 = rt.maps.search("合肥工业大学翡翠湖校区")
+                    self.assertEqual(out2["results"][0]["source"], "arcgis")
+                    ag.assert_called_once()
+            finally:
+                rt.close()
+
+    def test_library_rename_and_delete(self):
+        from map_fixture import route_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            rt = server.Runtime(directory)
+            try:
+                saved = rt.maps.store(route_fixture(rt.engine.cfg()), "操场测试路线")
+                renamed = rt.maps.rename(saved["id"], "操场外圈新版")
+                self.assertEqual(renamed["name"], "操场外圈新版")
+                self.assertTrue(any(item["name"] == "操场外圈新版" for item in rt.maps.library()["routes"]))
+                deleted = rt.maps.remove(saved["id"])
+                self.assertEqual(deleted["deleted"], saved["id"])
+                self.assertFalse(any(item["id"] == saved["id"] for item in rt.maps.library()["routes"]))
+            finally:
+                rt.close()
 
 
 if __name__ == "__main__":

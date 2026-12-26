@@ -7,5 +7,23 @@
     "integrity": "sha512-uvXy/IFu/K93lAswsbKNj2Dn7Aab0LjWgdnfyIM/RQL0BhDe6Y9ChbN0x/Ts1W03nJtcef3wb1Fp44q8L9zmiQ==",
     "sha256": "b3997204860ffe772a68fba309ee24b669082a2f735e28a79edac91a736e9130",
     "license": "MIT"
+  },
+  {
+    "package": "lucide",
+    "version": "1.96.0",
+    "repository": "https://github.com/lucide-icons/lucide",
+    "url": "https://registry.npmjs.org/lucide/-/lucide-1.96.0.tgz",
+    "integrity": "sha512-ghqF7plsmPz9v5I7i6bk26/y+wuv79yc6k0/0ZVj8rk+GcKYEvRbmXFHKzg9323yULu1BUudS5wBtZVJJ5yfQQ==",
+    "sha256": "1f2b333d1031916bdb87a4202c6b74f790b37cf292e41c8151818f771dd9caac",
+    "license": "ISC"
+  },
+  {
+    "package": "leaflet.locatecontrol",
+    "version": "0.91.0",
+    "repository": "https://github.com/domoritz/leaflet-locatecontrol",
+    "url": "https://registry.npmjs.org/leaflet.locatecontrol/-/leaflet.locatecontrol-0.91.0.tgz",
+    "integrity": "sha512-WBd0XNCZQdmn/2BEqCLk7Lqpn2MQEFboyYMSM/VA9kzAVe6t8pttt0k2A28Go6C7oHaGa3IcFtkBw8PYMhyGTg==",
+    "sha256": "bd3651ee40b1a9fceef220ebbd59cd8c150e626641a5049c5c35bb5460f08f1c",
+    "license": "MIT"
   }
 ]

@@ -59,12 +59,20 @@ buildozer -v android debug
 mkdir -p "$PROJECT_ROOT/android/bin"
 cp "$APP_DIR"/bin/*.apk "$PROJECT_ROOT/android/bin/"
 
-# Hard verification gate: never ship an APK whose private.tar is missing main.py / bumo / web assets.
-python3 - "$PROJECT_ROOT/android/bin" <<'PY'
-import io, sys, tarfile, zipfile
+# Hard verification gate: never ship an APK whose private.tar is missing main.py / bumo / web assets / vendor libs.
+INCLUDE_PROTOCOL=0
+for arg in "$@"; do
+  if [[ "$arg" == "--include-protocol-config" ]]; then
+    INCLUDE_PROTOCOL=1
+  fi
+done
+
+python3 - "$PROJECT_ROOT/android/bin" "$INCLUDE_PROTOCOL" <<'PY'
+import io, json, sys, tarfile, zipfile
 from pathlib import Path
 
 bin_dir = Path(sys.argv[1])
+require_protocol = sys.argv[2] == "1"
 apks = sorted(bin_dir.glob("*.apk"))
 if not apks:
     raise SystemExit("No APK produced in " + str(bin_dir))
@@ -74,21 +82,32 @@ with zipfile.ZipFile(apk) as zf:
     if "assets/private.tar" not in names:
         raise SystemExit(f"{apk.name}: missing assets/private.tar")
     with tarfile.open(fileobj=io.BytesIO(zf.read("assets/private.tar"))) as tf:
-        members = {m.name.lstrip("./") for m in tf.getmembers()}
-    required = [
-        ("main.py", "main.pyc"),
-        ("bumo/server.py", "bumo/server.pyc"),
-        ("bumo/scheduler.py", "bumo/scheduler.pyc"),
-        ("bumo/engine.py", "bumo/engine.pyc"),
-        ("bumo/assets/web/index.html",),
-        ("bumo/assets/web/app.js",),
-    ]
-    for group in required:
-        if not any(item in members for item in group):
-            raise SystemExit(f"{apk.name}: private.tar missing required entry {group} (only {len(members)} entries)")
+        members = {m.name.lstrip("./"): m for m in tf.getmembers()}
+        required = [
+            ("main.py", "main.pyc"),
+            ("bumo/server.py", "bumo/server.pyc"),
+            ("bumo/scheduler.py", "bumo/scheduler.pyc"),
+            ("bumo/engine.py", "bumo/engine.pyc"),
+            ("bumo/assets/web/index.html",),
+            ("bumo/assets/web/app.js",),
+            ("bumo/assets/web/map.html",),
+            ("bumo/assets/web/map.js",),
+            ("bumo/assets/web/vendor/lucide/lucide.min.js",),
+            ("bumo/assets/web/vendor/locate/L.Control.Locate.min.js",),
+        ]
+        for group in required:
+            if not any(item in members for item in group):
+                raise SystemExit(f"{apk.name}: private.tar missing required entry {group} (only {len(members)} entries)")
+        if require_protocol:
+            proto = members.get("bumo/protocol.local.json")
+            if proto is None:
+                raise SystemExit(f"{apk.name}: missing bumo/protocol.local.json despite --include-protocol-config")
+            data = json.loads(tf.extractfile(proto).read().decode("utf-8"))
+            if not str(data.get("app_secret") or "").strip():
+                raise SystemExit(f"{apk.name}: bumo/protocol.local.json has empty app_secret")
     dex = b"".join(zf.read(n) for n in names if n.endswith(".dex"))
-    for token in (b"FlortraceKeepAliveService", b"FlortraceWakeReceiver", b"FlortraceAndroid"):
+    for token in (b"FlortraceKeepAliveService", b"FlortraceWakeReceiver", b"FlortraceAndroid", b"onGeolocationPermissionsShowPrompt"):
         if token not in dex:
             raise SystemExit(f"{apk.name}: DEX missing {token.decode()}")
-    print(f"Verified APK {apk.name}: private.tar has {len(members)} entries, DEX keep-alive classes present.")
+    print(f"Verified APK {apk.name}: private.tar has {len(members)} entries, protocol_included={require_protocol}, DEX keep-alive & geolocation classes present.")
 PY

@@ -505,6 +505,34 @@ def patch_activity(text: str) -> str:
     private boolean mFloralPageReady = false;
     private boolean mFloralReleased = false;
     private android.widget.FrameLayout mFloralOverlay;
+    private String mPendingGeoOrigin = null;
+    private android.webkit.GeolocationPermissions.Callback mPendingGeoCallback = null;
+
+    private android.webkit.WebChromeClient createFlortraceChromeClient() {
+        return new android.webkit.WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(
+                    final String origin,
+                    final android.webkit.GeolocationPermissions.Callback callback) {
+                if (origin == null || !origin.startsWith("http://127.0.0.1:")) {
+                    callback.invoke(origin, false, false);
+                    return;
+                }
+                if (checkCurrentPermission("android.permission.ACCESS_FINE_LOCATION")
+                        || checkCurrentPermission("android.permission.ACCESS_COARSE_LOCATION")) {
+                    callback.invoke(origin, true, false);
+                    return;
+                }
+                mPendingGeoOrigin = origin;
+                mPendingGeoCallback = callback;
+                requestPermissionsWithRequestCode(
+                    new String[]{
+                        "android.permission.ACCESS_FINE_LOCATION",
+                        "android.permission.ACCESS_COARSE_LOCATION"
+                    }, 2402);
+            }
+        };
+    }
 
     private final class FlortraceBridge {
         @android.webkit.JavascriptInterface
@@ -612,6 +640,8 @@ def patch_activity(text: str) -> str:
         mWebView.setBackgroundColor(android.graphics.Color.rgb(244, 247, 251));
         mWebView.getSettings().setJavaScriptEnabled(true);
         mWebView.getSettings().setDomStorageEnabled(true);
+        mWebView.getSettings().setGeolocationEnabled(true);
+        mWebView.setWebChromeClient(createFlortraceChromeClient());
         mWebView.addJavascriptInterface(new FlortraceBridge(), "FlortraceAndroid");
         mWebView.setLayoutParams(new LayoutParams(LayoutParams.FILL_PARENT, LayoutParams.FILL_PARENT));
         mWebView.setWebViewClient(new WebViewClient() {
@@ -684,7 +714,27 @@ def patch_activity(text: str) -> str:
     anchor = "            mWebView.getSettings().setDomStorageEnabled(true);"
     assert text.count(anchor) == 1, "Unsupported p4a WebView settings anchor"
     text = text.replace(anchor, anchor + """
+            mWebView.getSettings().setGeolocationEnabled(true);
+            mWebView.setWebChromeClient(createFlortraceChromeClient());
             mWebView.addJavascriptInterface(new FlortraceBridge(), "FlortraceAndroid");""")
+
+    anchor = "        if (havePermissionsCallback) {"
+    assert text.count(anchor) == 1, "Unsupported p4a onRequestPermissionsResult anchor"
+    text = text.replace(anchor, """        if (requestCode == 2402 && mPendingGeoCallback != null) {
+            boolean granted = false;
+            if (grantResults != null) {
+                for (int r : grantResults) {
+                    if (r == PackageManager.PERMISSION_GRANTED) {
+                        granted = true;
+                        break;
+                    }
+                }
+            }
+            mPendingGeoCallback.invoke(mPendingGeoOrigin, granted, false);
+            mPendingGeoOrigin = null;
+            mPendingGeoCallback = null;
+        }
+        if (havePermissionsCallback) {""")
 
     anchor = "                            CookieManager.getInstance().flush();"
     assert text.count(anchor) == 1, "Unsupported p4a WebView callback"

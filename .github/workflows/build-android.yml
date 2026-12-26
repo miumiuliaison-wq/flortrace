@@ -77,9 +77,12 @@ jobs:
           unset ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK_LATEST_HOME LD_LIBRARY_PATH
           set -o pipefail
           ARGS=()
+          PROTO_INCLUDED="false"
           if [ -n "${FLORTRACE_APP_SECRET:-}" ] && [ "${{ github.event_name }}" != "workflow_dispatch" -o "${{ inputs.include_protocol_config }}" = "true" ]; then
             ARGS+=(--include-protocol-config)
+            PROTO_INCLUDED="true"
           fi
+          echo "::notice title=Protocol Config::protocol_included=${PROTO_INCLUDED}"
           if ! bash scripts/build_android.sh "${ARGS[@]}" 2>&1 | tee /tmp/android-build.log; then
             ERR_LINES="$(grep -Ev '^# ' /tmp/android-build.log | tail -n 35 | tr '\n' '|' | sed 's/|/ ; /g')"
             echo "::error title=Android Build Failure::${ERR_LINES}"
@@ -120,9 +123,10 @@ jobs:
           {
             echo "## flortrace ${TAG}"
             echo ""
-            echo "- 新增 Android 同进程后台保活前台服务（常驻通知栏、跑步期自动防休眠、返回键转入后台、电池优化与通知权限引导）"
-            echo "- 新增时间段随机触发自动定时跑步（起止时间段、星期选择、每周目标天数、每日随机计划与重随、401/异常自动暂停提醒）"
-            echo "- 优化手机端首页控制中心、实时进度条与结构化设置页面"
+            echo "- 全新手机端 Glass-Botanical 仪表盘界面（离线集成 Lucide 图标库、MDUI 与 Leaflet.LocateControl）"
+            echo "- 地图页新增顶部悬浮地点/坐标搜索与 GPS 一键定位（Android WebView 定位权限桥接）"
+            echo "- 优化路线绘制与保存体验：地图悬浮画线 HUD（点数/长度、撤销、一键闭合）、方向反转、智能路线命名、收藏路线重命名与删除"
+            echo "- 支持 Android 同进程后台保活前台服务与时间段随机触发自动定时跑步"
             echo ""
             echo "### SHA-256"
             echo '```text'
